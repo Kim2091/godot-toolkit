@@ -15,3 +15,7 @@ __pycache__/
 /app/metrics.txt
 /app/remix-native.log
 /app/openremix/
+# Remix Plus runtime caches and logs, written beside the app
+/app/rtx-remix/
+/app/*.dxvk-cache
+/app/*.remix-pipeline-cache

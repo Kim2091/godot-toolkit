@@ -198,10 +198,29 @@ def stage_openremix_runtime(library, source):
     return target / library.name
 
 
-def register_openremix(library, source):
+def register_runtime(renderer, library):
+    # One entry per renderer: registering one keeps the others.
     (ROOT / "build").mkdir(exist_ok=True)
+    path = ROOT / "build/runtime_paths.json"
+    try: paths = json.loads(path.read_text())
+    except (OSError, ValueError): paths = {}
+    paths[renderer] = str(library.resolve())
+    path.write_text(json.dumps(paths) + "\n")
+
+
+def register_openremix(library, source):
     if WINDOWS: library = stage_openremix_runtime(library, source)
-    (ROOT / "build/runtime_paths.json").write_text(json.dumps({"openremix": str(library.resolve())}) + "\n")
+    register_runtime("openremix", library)
+
+
+def remix_plus(source):
+    # Remix Plus (github.com/Kim2091/dxvk-remix) as the Remix renderer: the editor
+    # gets its own worker built against Remix Plus's API headers (CMake
+    # REMIX_PLUS_INCLUDE_DIR, see editor) and loads the runtime's d3d9.dll in place.
+    library = source / "_output/d3d9.dll"
+    if not (source / "public/include/remix/remix_c.h").exists() or not library.is_file():
+        raise RuntimeError(f"Expected a built Remix Plus checkout with _output/d3d9.dll: {source}")
+    register_runtime("remix", library)
 
 
 def openremix(jobs, source, library=None):
@@ -240,7 +259,7 @@ def openremix(jobs, source, library=None):
         ENV.clear(); ENV.update(saved)
 
 
-def editor(jobs, openremix_source=None, openremix_library=None):
+def editor(jobs, openremix_source=None, openremix_library=None, remix_plus_source=None):
     source = DEPS / "remix"
     if not source.exists():
         source = ROOT / "ref/dxvk-remix-gmod"
@@ -251,6 +270,7 @@ def editor(jobs, openremix_source=None, openremix_library=None):
         flags += [f"-DVulkan_INCLUDE_DIR={DEPS / 'godot/thirdparty/vulkan/include'}"]
     if openremix_source: flags += [f"-DOPENREMIX_SOURCE_DIR={openremix_source.resolve()}"]
     if openremix_library: flags += [f"-DOPENREMIX_LIBRARY={openremix_library.resolve()}"]
+    if remix_plus_source: flags += [f"-DREMIX_PLUS_INCLUDE_DIR={(remix_plus_source / 'public/include').resolve()}"]
     cmake(ROOT, ROOT / "build", flags, jobs, install=False)
 
 
@@ -264,9 +284,11 @@ def godot_binary():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=["all", "deps", "godot", "remix", "openremix", "editor", "test", "gpu-test", "run", "portable"], nargs="?", default="all")
+    parser.add_argument("target", choices=["all", "deps", "godot", "remix", "openremix", "remix-plus", "editor", "test", "gpu-test", "run", "portable"], nargs="?", default="all")
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 4, 8))
     parser.add_argument("--openremix-source", type=Path, default=Path(os.environ.get("OPENREMIX_SOURCE_DIR", DEPS / "openremix")))
+    parser.add_argument("--remix-plus-source", type=Path, default=Path(os.environ["REMIX_PLUS_SOURCE_DIR"]) if "REMIX_PLUS_SOURCE_DIR" in os.environ else None,
+                        help="Built Remix Plus checkout: the Remix renderer uses its d3d9.dll and the embedded viewport")
     parser.add_argument("--openremix-library", type=Path, default=Path(os.environ["OPENREMIX_RUNTIME_PATH"]) if "OPENREMIX_RUNTIME_PATH" in os.environ else None)
     args = parser.parse_args()
     if platform.machine().lower() not in ["x86_64", "amd64"]:
@@ -284,7 +306,10 @@ def main():
     if args.target in ["all", "deps"]: dependencies(args.jobs)
     if args.target in ["all", "godot"]: godot(args.jobs)
     if args.target in ["all", "remix"]: remix(args.jobs)
-    if args.target in ["all", "editor"]: editor(args.jobs, args.openremix_source, args.openremix_library)
+    if args.target == "remix-plus" and not args.remix_plus_source:
+        raise RuntimeError("Set --remix-plus-source to a built Remix Plus checkout")
+    if args.target in ["all", "editor", "remix-plus"]: editor(args.jobs, args.openremix_source, args.openremix_library, args.remix_plus_source)
+    if args.target in ["all", "remix-plus"] and args.remix_plus_source: remix_plus(args.remix_plus_source)
     if args.target in ["all", "openremix"]: openremix(args.jobs, args.openremix_source, args.openremix_library)
     if args.target in ["all", "test"]:
         run(["ctest", "--test-dir", ROOT / "build", "--output-on-failure"])

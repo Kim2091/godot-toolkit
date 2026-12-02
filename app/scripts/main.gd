@@ -900,7 +900,12 @@ func _launch_renderer(library: String) -> void:
 		return
 	var worker := OS.get_environment("REMIX_RENDERER_WORKER")
 	if worker.is_empty():
-		worker = root_directory.path_join("build/remix-renderer" + (".exe" if OS.get_name() == "Windows" else ""))
+		var suffix := ".exe" if OS.get_name() == "Windows" else ""
+		worker = root_directory.path_join("build/remix-renderer" + suffix)
+		# Remix Plus gets its own worker, built against its API (CMake REMIX_PLUS_INCLUDE_DIR).
+		var plus := root_directory.path_join("build/remix-renderer-plus" + suffix)
+		if render_settings.renderer == "remix" and FileAccess.file_exists(plus):
+			worker = plus
 	renderer.start_worker(worker, library, render_settings.values, render_settings.renderer)
 	if is_instance_valid(render_settings_dialog): render_settings_dialog.set_capabilities({})
 
