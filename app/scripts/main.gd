@@ -264,7 +264,7 @@ func _build_ui() -> void:
 	center_panel.add_child(viewport)
 	_label("G: move · R: rotate · S: scale · X/Y/Z: lock axis · Shift+T: aim light · Ctrl+T: place at cursor. Left click confirms; Esc cancels.", center_panel, 11).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var right := VBoxContainer.new()
-	right.custom_minimum_size.x = 260
+	right.custom_minimum_size.x = 380
 	center_right.add_child(right)
 	_label("PROPERTIES", right)
 	var scroll := ScrollContainer.new()
