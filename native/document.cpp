@@ -53,6 +53,13 @@ std::string layer_type(const SdfLayerHandle& layer) {
   return it != data.end() && it->second.IsHolding<std::string>() ? it->second.Get<std::string>() : std::string();
 }
 bool is_capture(const SdfLayerHandle& layer) { return layer_type(layer) == "capture"; }
+// The project file (workfile) only composes the mod and captures; authoring goes
+// into a replacement layer, as in the RTX Remix Toolkit. A mod opened on its own
+// is its own root, and stays authorable.
+bool authorable(const SdfLayerHandle& layer) {
+  const auto type = layer_type(layer);
+  return type != "capture" && type != "workfile" && layer->PermissionToEdit();
+}
 constexpr const char* capture_catalog = "remix_studio_captures";
 constexpr const char* standalone_root = "/RootNode/StudioAssets";
 const TfToken replacement_tag("remixStudioMeshReplacement");
@@ -159,11 +166,12 @@ void Document::open(const fs::path& requested) {
     if (authoring != dict.end() && authoring->second.IsHolding<std::string>())
       target = SdfLayer::FindOrOpenRelativeToLayer(next->GetRootLayer(), authoring->second.Get<std::string>());
   }
+  if (target && !authorable(target)) target = nullptr;
   for (auto layer : next->GetLayerStack(false)) {
-    if (!target && !is_capture(layer) && layer != next->GetRootLayer()) target = layer;
+    if (!target && authorable(layer) && layer != next->GetRootLayer()) target = layer;
   }
   if (!target) target = next->GetRootLayer();
-  if (is_capture(target) || !target->PermissionToEdit()) throw std::runtime_error("No writable replacement layer");
+  if (!authorable(target)) throw std::runtime_error("No writable replacement layer: the project file only composes layers. Add a mod layer (mod.usda) to author into.");
   stage_ = next;
   edit_layer_ = target;
   stage_->SetEditTarget(edit_layer_);
@@ -316,7 +324,7 @@ Json Document::describe() const {
   }
   for (auto layer : stage_->GetLayerStack(false)) {
     layers.push_back({{"id", layer->GetIdentifier()}, {"name", layer->GetDisplayName()},
-      {"capture", is_capture(layer)}, {"editable", !is_capture(layer) && layer->PermissionToEdit()},
+      {"capture", is_capture(layer)}, {"workfile", layer_type(layer) == "workfile"}, {"editable", authorable(layer)},
       {"selected", layer == edit_layer_}});
   }
   for (const auto& error : stage_->GetCompositionErrors()) warnings.push_back(error->ToString());
@@ -428,7 +436,8 @@ void Document::select_layer(const std::string& identifier) {
   require_stage();
   for (auto layer : stage_->GetLayerStack(false)) {
     if (layer->GetIdentifier() != identifier) continue;
-    if (is_capture(layer) || !layer->PermissionToEdit()) throw std::runtime_error("Layer is read-only");
+    if (layer_type(layer) == "workfile") throw std::runtime_error("The project file cannot be the authoring layer");
+    if (!authorable(layer)) throw std::runtime_error("Layer is read-only");
     edit_layer_ = layer; stage_->SetEditTarget(layer); return;
   }
   throw std::runtime_error("Layer is not in this project");

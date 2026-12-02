@@ -223,6 +223,9 @@ int main() {
     rejects([&] { doc.open(root / "capture.usda"); }, "Opening a capture as an editable project must fail");
     doc.create(root / "capture.usda", root / "project" / "project.usda");
     check(doc.describe()["open"], "Project did not open");
+    rejects([&] { doc.dispatch({{"op", "select_layer"}, {"layer", doc.stage()->GetRootLayer()->GetIdentifier()}}); }, "The project file must not become the authoring layer");
+    for (const auto& layer : doc.describe()["layers"])
+      if (layer["workfile"].get<bool>()) check(!layer["editable"].get<bool>(), "The project file must not be offered as an authoring layer");
     check(!doc.describe()["dirty"].get<bool>(), "New project should start clean");
     auto scene = doc.scene();
     check(scene["meshes"].size() == 2, "Capture must render two instances, not its hidden prototype");

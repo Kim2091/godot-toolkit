@@ -413,11 +413,14 @@ func _refresh(scene_changed := true, lights_only := false) -> void:
 	if not selection.is_empty() and not entries.has(selection):
 		selection = ""; library_selection = ""
 	layer_picker.clear()
+	# Only replacement layers can take edits: the project file and captures are not offered.
 	for layer in state.get("layers", []):
-		layer_picker.add_item(layer.name + (" (capture)" if layer.capture else ""))
+		if not layer.editable:
+			continue
+		layer_picker.add_item(layer.name)
 		var i := layer_picker.item_count - 1
 		layer_picker.set_item_metadata(i, layer.id)
-		layer_picker.set_item_disabled(i, not layer.editable)
+		layer_picker.set_item_tooltip(i, layer.id)
 		if layer.selected:
 			layer_picker.select(i)
 	refreshing = false
