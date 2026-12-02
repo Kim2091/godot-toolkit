@@ -67,7 +67,38 @@ void texture_paths(const fs::path& root) {
   bool rejected = false;
   try { editor::ingest_asset({{"source", model.string()}, {"name", "missing"}, {"mdl_directory", (root / "mdl").string()}}, root / "project", convert); }
   catch (const std::exception& error) { rejected = std::string(error.what()).find("Missing model texture:") != std::string::npos; }
-  check(rejected && !fs::exists(root / "project/assets/.missing.ingesting"), "Missing textures must fail cleanly without leaving a partial asset");
+  check(rejected && !fs::exists(root / "project/assets/.missing.ingesting") && !fs::exists(root / "project/assets/missing.usda"), "Missing textures must fail cleanly without leaving a partial asset");
+}
+// Ingestion writes the asset and its textures straight into the chosen folder,
+// and names AperturePBR by module as RTX Remix does, without copying it.
+void flat_destination(const fs::path& root) {
+  fs::create_directories(root / "source");
+  std::ofstream(root / "source/albedo.dds") << "dds";
+  const auto folder = root / "project/assets/Props";
+  auto imported = editor::ingest_asset({{"source", (root / "source/albedo.dds").string()}, {"material", true},
+    {"name", "Crate"}, {"destination", "assets/Props"}}, root / "project");
+  check(fs::path(imported["asset"].get<std::string>()) == fs::weakly_canonical(folder / "Crate.usda"), "Ingestion must write <name>.usda into the destination folder");
+  check(fs::is_regular_file(folder / "Crate_albedo.dds"), "Textures sit beside the asset, named after it");
+  std::vector<fs::path> entries;
+  for (const auto& entry : fs::directory_iterator(folder)) entries.push_back(entry.path().filename());
+  check(entries.size() == 2, "Ingestion must not create folders or sidecar files");
+  const auto layer = SdfLayer::FindOrOpen((folder / "Crate.usda").string());
+  const auto contents = text(folder / "Crate.usda");
+  check(contents.find("@AperturePBR_Opacity.mdl@") != std::string::npos, "AperturePBR must be referenced by module name");
+  check(layer->GetCustomLayerData().count(editor::ingestion_metadata_key), "The source must be recorded in the asset itself");
+  bool rejected = false;
+  try { editor::ingest_asset({{"source", (root / "source/albedo.dds").string()}, {"material", true},
+    {"name", "Crate"}, {"destination", folder.string()}}, root / "project"); }
+  catch (const std::exception&) { rejected = true; }
+  check(rejected && text(folder / "Crate_albedo.dds") == "dds", "Ingestion must never replace an existing asset");
+  // A texture name taken by an unrelated file fails the whole job, leaving nothing behind.
+  std::ofstream(folder / "Barrel_albedo.dds") << "unrelated";
+  rejected = false;
+  try { editor::ingest_asset({{"source", (root / "source/albedo.dds").string()}, {"material", true},
+    {"name", "Barrel"}, {"destination", folder.string()}}, root / "project"); }
+  catch (const std::exception&) { rejected = true; }
+  check(rejected && !fs::exists(folder / "Barrel.usda") && !fs::exists(folder / ".Barrel.ingesting") &&
+    text(folder / "Barrel_albedo.dds") == "unrelated", "A name collision must not overwrite or leave a partial asset");
 }
 void references(const fs::path& root) {
   fs::create_directories(root);
@@ -132,6 +163,7 @@ int main() {
   try {
     TfErrorMark errors;
     texture_paths(root / "textures");
+    flat_destination(root / "flat");
     references(root / "references");
     check(errors.IsClean(), "Model ingestion/replacement emitted USD errors");
     fs::remove_all(root);

@@ -9,29 +9,6 @@ signal asset_details_changed(id: String, details: Dictionary)
 signal message(text: String)
 signal thumbnail_changed(id: String, texture: Texture2D)
 
-class FolderTree extends Tree:
-	var browser: Control
-	func _get_drag_data(_position: Vector2) -> Variant:
-		var item := get_selected()
-		if item == null or str(item.get_metadata(0)).is_empty():
-			return null
-		return {"browser": browser, "folder": item.get_metadata(0)}
-	func _can_drop_data(position: Vector2, data: Variant) -> bool:
-		return data is Dictionary and data.get("browser") == browser and get_item_at_position(position) != null
-	func _drop_data(position: Vector2, data: Variant) -> void:
-		browser.move_payload(data, str(get_item_at_position(position).get_metadata(0)))
-
-class AssetList extends ItemList:
-	var browser: Control
-	func _get_drag_data(_position: Vector2) -> Variant:
-		var ids: Array = browser.selected_ids()
-		if ids.is_empty():
-			return null
-		var label := Label.new()
-		label.text = "%d asset(s)" % ids.size()
-		set_drag_preview(label)
-		return {"browser": browser, "assets": ids}
-
 var catalog := Catalog.new()
 var previews: Node
 var folders: Tree
@@ -47,7 +24,6 @@ var icons: Dictionary = {}
 var errors: Dictionary = {}
 var refreshing := false
 var refresh_pending := false
-var folder_target := true
 var placeholder: Texture2D
 
 func _ready() -> void:
@@ -55,10 +31,14 @@ func _ready() -> void:
 	var bar := HFlowContainer.new()
 	add_child(bar)
 	var title := Label.new(); title.text = "ASSET LIBRARY"; bar.add_child(title)
-	_button("New folder", func(): _name_dialog("New folder", "", func(value: String): catalog.create_folder(value, current_folder)), bar)
-	_button("Rename", _rename, bar)
-	_button("Move to…", _move_dialog, bar)
+	_button("New folder", func(): _name_dialog("New folder", "", func(value: String):
+		var created := catalog.create_folder(value, current_folder)
+		if not created.is_empty(): _navigate(created)), bar)
 	_button("Remove folder", _remove, bar)
+	_button("Show in file manager", func():
+		if not project_directory.is_empty():
+			DirAccess.make_dir_recursive_absolute(current_directory())
+			OS.shell_show_in_file_manager(current_directory()), bar)
 	_button("Retry preview", func():
 		for id in selected_ids():
 			errors.erase(id); previews.request(id, true), bar)
@@ -72,12 +52,12 @@ func _ready() -> void:
 	filter.item_selected.connect(func(_index: int): _schedule_refresh())
 	bar.add_child(filter)
 	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; add_child(split)
-	folders = FolderTree.new(); folders.browser = self; folders.custom_minimum_size.x = 160
+	folders = Tree.new(); folders.custom_minimum_size.x = 160
 	folders.item_selected.connect(_folder_selected)
 	split.add_child(folders)
 	var contents := VBoxContainer.new(); contents.size_flags_horizontal = Control.SIZE_EXPAND_FILL; split.add_child(contents)
 	breadcrumbs = HBoxContainer.new(); contents.add_child(breadcrumbs)
-	cards = AssetList.new(); cards.browser = self; cards.select_mode = ItemList.SELECT_MULTI
+	cards = ItemList.new(); cards.select_mode = ItemList.SELECT_MULTI
 	cards.icon_mode = ItemList.ICON_MODE_TOP; cards.fixed_icon_size = Vector2i(72, 72)
 	cards.fixed_column_width = 112; cards.max_columns = 0; cards.max_text_lines = 2
 	cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -148,7 +128,7 @@ func _refresh() -> void:
 		var caption: String = entry.name + (" (missing)" if not available else "")
 		var index := cards.add_item(caption, icons.get(id, placeholder))
 		cards.set_item_metadata(index, id)
-		cards.set_item_tooltip(index, caption + "\n" + catalog.folder_path(entry.folder) + "\n" + id +
+		cards.set_item_tooltip(index, caption + "\n" + id +
 			("\n" + str(errors[id]) if errors.has(id) else ""))
 		if not available:
 			cards.set_item_custom_fg_color(index, Color("cf8c80"))
@@ -176,7 +156,7 @@ func _build_folders(parent: TreeItem, id: String) -> void:
 
 func _navigate(id: String) -> void:
 	current_folder = id
-	selected_id = ""; cards.deselect_all(); folder_target = true
+	selected_id = ""; cards.deselect_all()
 	search.text = ""
 	_schedule_refresh()
 
@@ -194,7 +174,6 @@ func selected_ids() -> Array:
 func _asset_selected(index: int, selected: bool) -> void:
 	if refreshing or not selected:
 		return
-	folder_target = false
 	selected_id = cards.get_item_metadata(index)
 	asset_selected.emit(selected_id, _details(selected_id))
 
@@ -204,6 +183,7 @@ func _details(id: String) -> Dictionary:
 	details["available"] = catalog.available(id)
 	details["folder_path"] = catalog.folder_path(details.folder)
 	details["texture"] = icons.get(id, placeholder)
+	details["ingestion"] = catalog.ingestion_info(id)
 	return details
 
 func _preview_ready(id: String, texture: Texture2D, kind: String) -> void:
@@ -234,48 +214,28 @@ func _name_dialog(title: String, initial: String, callback: Callable) -> void:
 	field.text_submitted.connect(func(_value: String): dialog.confirmed.emit())
 	dialog.popup_centered(); field.grab_focus(); field.select_all()
 
-func _rename() -> void:
-	if not folder_target and catalog.entries.has(selected_id):
-		_name_dialog("Rename asset display name", catalog.entries[selected_id].name, func(value: String): catalog.rename_asset(selected_id, value))
-	elif catalog.folders.has(current_folder):
-		_name_dialog("Rename folder", catalog.folders[current_folder].name, func(value: String): catalog.rename_folder(current_folder, value))
-
 func _remove() -> void:
 	if not catalog.folders.has(current_folder):
 		message.emit("Select a folder to remove."); return
 	var dialog := ConfirmationDialog.new(); dialog.title = "Remove folder"
-	dialog.dialog_text = "Move this folder's contents to its parent and remove the folder? Asset files will stay in place."
+	dialog.dialog_text = "Remove the empty folder %s from disk?" % catalog.folder_path(current_folder)
 	add_child(dialog)
 	var id := current_folder
-	dialog.confirmed.connect(func(): catalog.remove_folder(id); dialog.queue_free())
+	dialog.confirmed.connect(func():
+		if catalog.remove_folder(id): _navigate(catalog.folders.get(id, {}).get("parent", ""))
+		dialog.queue_free())
 	dialog.canceled.connect(dialog.queue_free); dialog.popup_centered()
 
-func _move_dialog() -> void:
-	var payload := {"browser": self}
-	if folder_target and catalog.folders.has(current_folder):
-		payload["folder"] = current_folder
-	elif not selected_ids().is_empty():
-		payload["assets"] = selected_ids()
-	else:
-		message.emit("Select assets or a folder to move."); return
-	var dialog := ConfirmationDialog.new(); dialog.title = "Move to folder"
-	var destination := OptionButton.new(); destination.custom_minimum_size.x = 360
-	destination.add_item("Assets"); destination.set_item_metadata(0, "")
-	for id in catalog.folders:
-		destination.add_item(catalog.folder_path(id)); destination.set_item_metadata(destination.item_count - 1, id)
-	dialog.add_child(destination); add_child(dialog)
-	dialog.confirmed.connect(func(): move_payload(payload, destination.get_selected_metadata()); dialog.queue_free())
-	dialog.canceled.connect(dialog.queue_free); dialog.popup_centered()
+func current_directory() -> String:
+	return catalog.folder_directory(current_folder)
 
-func move_payload(data: Dictionary, destination: String) -> void:
-	if data.has("folder"):
-		catalog.move_folder(data.folder, destination)
-	elif data.has("assets"):
-		catalog.move_assets(data.assets, destination)
+# The folder an OS file drop is aimed at: the folder under the pointer, or the open one.
+func drop_folder(global_position: Vector2) -> String:
+	if is_visible_in_tree() and folders.get_global_rect().has_point(global_position):
+		var item := folders.get_item_at_position(folders.get_local_mouse_position())
+		if item != null:
+			return str(item.get_metadata(0))
+	return current_folder
 
-func register_ingestion(asset: String, folder: String) -> void:
-	# The job's destination is captured when ingestion starts, not when it finishes.
+func register_ingestion(_asset: String) -> void:
 	catalog.discover()
-	var id := asset.trim_prefix(project_directory.trim_suffix("/") + "/")
-	if catalog.entries.has(id):
-		catalog.move_assets([id], folder if catalog.folders.has(folder) else "")

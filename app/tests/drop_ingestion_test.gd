@@ -83,28 +83,39 @@ func _run() -> void:
 	drop([model("busy")])
 	check(app.import_queue.size() == 3 and not is_instance_valid(app.import_dialog), "A second drop must not disrupt the running batch")
 	await wait_imports()
+	var dropped := project.get_base_dir().path_join(folder)
 	for name in ["mesh_a", "mesh_a_2", "Color"]:
-		var id: String = "assets/" + name + "/asset.usda"
+		var id: String = folder + "/" + name + ".usda"
 		check(FileAccess.file_exists(project.get_base_dir().path_join(id)), "Dropped asset missing: " + name)
 		check(app.assets.catalog.entries.get(id, {}).get("folder") == folder, "Dropped asset was registered in the wrong folder: " + name)
-	check(not DirAccess.dir_exists_absolute(project.get_base_dir().path_join("assets/broken")), "Failed imports must not leave an asset behind")
+	check(not FileAccess.file_exists(dropped.path_join("broken.usda")) and not DirAccess.dir_exists_absolute(dropped.path_join(".broken.ingesting")), "Failed imports must not leave an asset behind")
 	check(app.output.get_parsed_text().contains("Skipped unsupported"), "Skipped files should be explained")
-	check(FileAccess.get_file_as_string(project.get_base_dir().path_join("assets/Color/asset.usda")).contains("inputs:alpha_test_type = 6"), "Dropped images must use the selected material settings")
-	check(FileAccess.file_exists(project.get_base_dir().path_join("assets/Color/albedo.dds")), "Dropped images must run texture ingestion")
+	check(FileAccess.get_file_as_string(dropped.path_join("Color.usda")).contains("inputs:alpha_test_type = 6"), "Dropped images must use the selected material settings")
+	check(FileAccess.file_exists(dropped.path_join("Color_albedo.dds")), "Dropped images must run texture ingestion")
+	check(DirAccess.get_directories_at(dropped).is_empty(), "Ingestion must not create folders inside the destination")
 	check(app.assets.catalog.entries.size() == 3, "One failed import must not stop subsequent files")
-	# A repeated drop must preserve existing data and pick a free name.
-	var original := FileAccess.get_file_as_bytes(project.get_base_dir().path_join("assets/mesh_a/asset.usda"))
+	check(app.assets.catalog.query(elsewhere).is_empty(), "Changing folders after dropping must not redirect the drop")
+	# A repeated drop into the same folder must preserve existing data and pick a free name.
+	app.assets.current_folder = folder
+	var original := FileAccess.get_file_as_bytes(dropped.path_join("mesh_a.usda"))
 	drop([first]); confirm(); await wait_imports()
-	check(FileAccess.file_exists(project.get_base_dir().path_join("assets/mesh_a_3/asset.usda")), "Repeated imports must receive a free name")
-	check(FileAccess.get_file_as_bytes(project.get_base_dir().path_join("assets/mesh_a/asset.usda")) == original, "Dropping again must not overwrite an existing asset")
+	check(FileAccess.file_exists(dropped.path_join("mesh_a_3.usda")), "Repeated imports must receive a free name")
+	check(FileAccess.get_file_as_bytes(dropped.path_join("mesh_a.usda")) == original, "Dropping again must not overwrite an existing asset")
+	# The destination can be changed in the dialog, to any folder.
+	var chosen := directory.path_join("project/assets/Chosen/Deep")
+	drop([model("redirected")])
+	for field in app.import_dialog.find_children("*", "LineEdit", true, false):
+		if field.text == dropped: field.text = chosen
+	confirm(); await wait_imports()
+	check(FileAccess.file_exists(chosen.path_join("redirected.usda")), "Ingestion must write into the folder chosen in the dialog")
 	drop([model("dismissed")])
 	app.import_dialog.canceled.emit()
 	await settle()
-	check(not app.import_running and not FileAccess.file_exists(project.get_base_dir().path_join("assets/dismissed/asset.usda")), "Canceling options must not ingest")
+	check(not app.import_running and not FileAccess.file_exists(dropped.path_join("dismissed.usda")), "Canceling options must not ingest")
 	drop([model("cancel_first"), model("cancel_second")]); confirm()
 	app._cancel_import()
 	await wait_imports()
-	check(not FileAccess.file_exists(project.get_base_dir().path_join("assets/cancel_second/asset.usda")), "Cancel import must discard the remaining batch")
+	check(not FileAccess.file_exists(dropped.path_join("cancel_second.usda")), "Cancel import must discard the remaining batch")
 	# Project changes close old options and cannot redirect queued imports.
 	drop([model("stale_dialog")])
 	var other := directory.path_join("other/work.usda")
@@ -115,8 +126,8 @@ func _run() -> void:
 	app._open_project(project)
 	await wait_imports()
 	for base in [project.get_base_dir(), other.get_base_dir()]:
-		check(not FileAccess.file_exists(base.path_join("assets/switch_second/asset.usda")), "Queued imports must not leak across projects")
-	check(not FileAccess.file_exists(project.get_base_dir().path_join("assets/switch_first/asset.usda")), "The running job must retain its original destination")
+		check(not FileAccess.file_exists(base.path_join("assets/switch_second.usda")), "Queued imports must not leak across projects")
+	check(not FileAccess.file_exists(project.get_base_dir().path_join("assets/switch_first.usda")), "The running job must retain its original destination")
 	# The ordinary file picker shares the same batch flow.
 	app._choose_ingest()
 	var picker: FileDialog
@@ -127,6 +138,7 @@ func _run() -> void:
 		picker.files_selected.emit(PackedStringArray([model("from_picker")]))
 		await settle()
 		confirm(); await wait_imports()
-		check(FileAccess.file_exists(project.get_base_dir().path_join("assets/from_picker/asset.usda")), "File-picker ingestion regressed")
+		# Reopening the project returned the library to its root folder.
+		check(FileAccess.file_exists(project.get_base_dir().path_join("assets/from_picker.usda")), "File-picker ingestion must use the open library folder")
 	print("Drop ingestion: %d failures; artifacts: %s" % [failures, directory])
 	quit(0 if failures == 0 else 1)

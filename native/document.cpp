@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <algorithm>
 #include <fstream>
 #include <set>
 #include <stdexcept>
@@ -901,6 +902,7 @@ void Document::replace_material(const Json& request) {
     if (dependency.empty()) return dependency;
     auto resolved = fs::path(dependency);
     if (!resolved.is_absolute()) resolved = asset.parent_path() / resolved;
+    if (runtime_mdl_module(dependency) && !fs::exists(resolved)) return dependency;
     return relative_asset(resolved, edit_layer_);
   });
   // A reference alone is weaker than the capture's local shader inputs.
@@ -964,7 +966,12 @@ void Document::export_mod(const fs::path& directory, bool link_assets) {
     if (!snapshot->Export(package_root.string())) throw std::runtime_error("Could not create package root");
     std::vector<SdfLayerRefPtr> layers;
     std::vector<std::string> asset_files, missing;
-    if (!UsdUtilsComputeAllDependencies(SdfAssetPath(package_root.string()), &layers, &asset_files, &missing) || !missing.empty())
+    const bool resolved = UsdUtilsComputeAllDependencies(SdfAssetPath(package_root.string()), &layers, &asset_files, &missing);
+    // AperturePBR modules referenced by name come with the runtime, as in RTX Remix mods.
+    missing.erase(std::remove_if(missing.begin(), missing.end(), [](const std::string& path) {
+      return runtime_mdl_module(fs::path(path).filename().string()) && !fs::exists(path);
+    }), missing.end());
+    if (!resolved || !missing.empty())
       throw std::runtime_error("Resolve missing package dependencies before exporting" + (missing.empty() ? std::string() : ": " + missing.front()));
     std::map<std::string, fs::path> destinations;
     size_t index = 0;
@@ -1034,6 +1041,7 @@ void Document::export_mod(const fs::path& directory, bool link_assets) {
       UsdUtilsModifyAssetPaths(copy, [&](const std::string& asset) {
         if (asset.empty()) return asset;
         auto resolved = SdfComputeAssetPathRelativeToLayer(layer, asset);
+        if (runtime_mdl_module(asset) && !fs::exists(resolved)) return asset;
         auto found = destinations.find(fs::weakly_canonical(resolved).string());
         if (found == destinations.end()) throw std::runtime_error("Unresolved package asset: " + asset);
         // Lexical paths must not follow live asset symlinks back out of the mod.

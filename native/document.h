@@ -82,6 +82,13 @@ Json describe_authoring(const pxr::UsdPrim& prim, const pxr::SdfLayerHandle& edi
 Json compose_material(const pxr::UsdPrim& prim);
 Json preview_asset(const fs::path& path);
 std::string resolved_texture_path(const pxr::UsdPrim& prim, const char* name);
+// Ingested assets record their source here (custom layer data), in place of a sidecar file.
+constexpr const char* ingestion_metadata_key = "remix_studio_ingestion";
+// AperturePBR modules ship with the RTX Remix runtime and are referenced by name, never copied.
+inline bool runtime_mdl_module(const std::string& asset) {
+  return asset.find_first_of("/\\") == std::string::npos && asset.rfind("AperturePBR_", 0) == 0 &&
+    asset.size() > 4 && asset.compare(asset.size() - 4, 4, ".mdl") == 0;
+}
 using TextureConverter = std::function<void(const fs::path&, const fs::path&, const std::string&)>;
 Json ingest_asset(const Json& request, const fs::path& project_directory,
                   const TextureConverter& convert = {}, const std::function<bool()>& canceled = {});

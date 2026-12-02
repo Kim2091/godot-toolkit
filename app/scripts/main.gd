@@ -54,7 +54,6 @@ var runtime_path := ""
 var runtime_dialog: FileDialog
 var root_directory := ""
 var library_selection := ""
-var import_folder := ""
 var import_project := ""
 var import_workfile := ""
 var import_queue: Array[Dictionary] = []
@@ -632,9 +631,13 @@ func _choose_ingest() -> void:
 		_log("Open a project and finish any running import first.")
 		return
 	viewport.set_mouse_capture(false)
-	_dialog(FileDialog.FILE_MODE_OPEN_FILES, "Ingest models or materials", ["*.usd,*.usda,*.usdc,*.gltf,*.glb,*.fbx,*.obj,*.png,*.jpg,*.jpeg,*.tga,*.exr,*.hdr,*.dds ; Assets"], _files_dropped)
+	var folder: String = assets.current_directory()
+	_dialog(FileDialog.FILE_MODE_OPEN_FILES, "Ingest models or materials", ["*.usd,*.usda,*.usdc,*.gltf,*.glb,*.fbx,*.obj,*.png,*.jpg,*.jpeg,*.tga,*.exr,*.hdr,*.dds ; Assets"],
+		func(files: PackedStringArray): _files_dropped(files, folder))
 
-func _files_dropped(files: PackedStringArray) -> void:
+# Files dropped on the window ingest into the library folder they land on
+# (or the open one); the file picker ingests into the open folder.
+func _files_dropped(files: PackedStringArray, destination := "") -> void:
 	if not state.get("open", false) or document == null:
 		_log("Open or create a project before dropping assets to ingest.")
 		return
@@ -666,11 +669,13 @@ func _files_dropped(files: PackedStringArray) -> void:
 			notice.canceled.connect(notice.queue_free)
 			notice.popup_centered()
 		return
+	if destination.is_empty():
+		destination = assets.catalog.folder_directory(assets.drop_folder(get_viewport().get_mouse_position()))
 	viewport.set_mouse_capture(false)
 	_show_editor()
-	_import_options(accepted, skipped)
+	_import_options(accepted, skipped, destination)
 
-func _available_import_name(value: String, reserved: Array[String] = []) -> String:
+func _available_import_name(value: String, directory: String, reserved: Array[String] = []) -> String:
 	# Match USD's ASCII identifier sanitization, including UTF-8 byte replacement.
 	var stem := ""
 	for byte in value.to_utf8_buffer():
@@ -679,8 +684,7 @@ func _available_import_name(value: String, reserved: Array[String] = []) -> Stri
 	if stem.is_empty(): stem = "asset"
 	var name := stem
 	var index := 2
-	var directory := String(state.path).get_base_dir().path_join("assets")
-	while name in reserved or FileAccess.file_exists(directory.path_join(name)) or DirAccess.dir_exists_absolute(directory.path_join(name)):
+	while name in reserved or FileAccess.file_exists(directory.path_join(name + ".usda")) or DirAccess.dir_exists_absolute(directory.path_join("." + name + ".ingesting")):
 		name = stem + "_" + str(index)
 		index += 1
 	return name
@@ -715,9 +719,10 @@ func _start_next_import() -> void:
 			return
 		_log(response.get("error", "Could not start ingestion"))
 
-func _import_options(paths: PackedStringArray, skipped := PackedStringArray()) -> void:
+func _import_options(paths: PackedStringArray, skipped := PackedStringArray(), destination := "") -> void:
 	var project := String(state.path)
-	var folder: String = assets.current_folder
+	if destination.is_empty():
+		destination = assets.current_directory()
 	var has_models := false
 	var has_images := false
 	for path in paths:
@@ -729,10 +734,27 @@ func _import_options(paths: PackedStringArray, skipped := PackedStringArray()) -
 	dialog.ok_button_text = "Ingest"
 	var fields := VBoxContainer.new()
 	dialog.add_child(fields)
-	_label("Destination: " + assets.catalog.folder_path(folder), fields)
-	if not skipped.is_empty(): _label("Skipped %d unsupported or missing item(s)." % skipped.size(), fields)
+	_label("Ingest into folder", fields)
+	var destination_row := HBoxContainer.new(); fields.add_child(destination_row)
+	var destination_field := LineEdit.new()
+	destination_field.text = destination; destination_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	destination_field.tooltip_text = "The asset and its textures are written directly into this folder."
+	destination_row.add_child(destination_field)
 	var asset_name := LineEdit.new()
-	asset_name.text = _available_import_name(paths[0].get_file().get_basename())
+	var browse := Button.new(); browse.text = "Browse…"
+	browse.pressed.connect(func():
+		var picker := FileDialog.new(); picker.access = FileDialog.ACCESS_FILESYSTEM
+		picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR; picker.title = "Ingest into folder"
+		picker.current_dir = destination_field.text if DirAccess.dir_exists_absolute(destination_field.text) else project.get_base_dir()
+		picker.dir_selected.connect(func(path: String):
+			destination_field.text = path
+			if paths.size() == 1: asset_name.text = _available_import_name(asset_name.text, path)
+			picker.queue_free())
+		picker.canceled.connect(picker.queue_free)
+		dialog.add_child(picker); picker.popup_centered_ratio(0.6))
+	destination_row.add_child(browse)
+	if not skipped.is_empty(): _label("Skipped %d unsupported or missing item(s)." % skipped.size(), fields)
+	asset_name.text = _available_import_name(paths[0].get_file().get_basename(), destination)
 	if paths.size() == 1:
 		_label("Asset name", fields)
 		fields.add_child(asset_name)
@@ -762,18 +784,20 @@ func _import_options(paths: PackedStringArray, skipped := PackedStringArray()) -
 	fields.add_child(normal)
 	dialog.confirmed.connect(func():
 		if state.get("path", "") != project: return
+		var folder := destination_field.text.strip_edges().simplify_path()
+		if folder.is_empty(): folder = destination
+		if folder.is_relative_path(): folder = project.get_base_dir().path_join(folder)
 		var names: Array[String] = []
 		for path in paths:
 			var is_material := path.get_extension().to_lower() in IMAGE_EXTENSIONS
-			var name := _available_import_name(asset_name.text if paths.size() == 1 else path.get_file().get_basename(), names)
+			var name := _available_import_name(asset_name.text if paths.size() == 1 else path.get_file().get_basename(), folder, names)
 			names.append(name)
-			var request := {"source": path, "name": name, "scale": scale_field.value, "material": is_material,
-				"normal_encoding": "normal_ogl" if normal.selected == 0 else "normal_dx", "mdl_directory": root_directory.path_join("app/materials")}
+			var request := {"source": path, "name": name, "scale": scale_field.value, "material": is_material, "destination": folder,
+				"normal_encoding": "normal_ogl" if normal.selected == 0 else "normal_dx"}
 			if is_material:
 				request["texture_role"] = ["albedo", "normal", "roughness", "metallic", "emissive"][texture_role.selected]
 				request["properties"] = {"kind": "translucent" if material_kind.selected == 2 else "opaque", "alpha_test": 6 if material_kind.selected == 1 else 7}
 			import_queue.append(request)
-		import_folder = folder
 		import_workfile = project
 		import_project = project.get_base_dir()
 		import_total = import_queue.size()
@@ -789,7 +813,7 @@ func _import_options(paths: PackedStringArray, skipped := PackedStringArray()) -
 		dialog.add_child(material_kind); material_kind.hide()
 		dialog.add_child(texture_role); texture_role.hide()
 	add_child(dialog)
-	dialog.popup_centered(Vector2i(420, 340))
+	dialog.popup_centered(Vector2i(520, 360))
 
 func _refresh_assets() -> void:
 	if not state.get("open", false):
@@ -936,16 +960,9 @@ func _process(_delta: float) -> void:
 				_log("Asset ingested: " + result.result.asset)
 				for warning in result.result.get("warnings", []):
 					_log(warning)
+				# The file is already where it belongs; a job finishing after a project switch needs nothing more.
 				if assets.project_directory == import_project:
-					assets.register_ingestion(result.result.asset, import_folder)
-				else:
-					# An already-completed job may finish after switching projects.
-					# Preserve its destination folder in the original catalog.
-					var catalog := AssetBrowser.Catalog.new()
-					catalog.error.connect(_log)
-					catalog.open_project(import_project)
-					var id: String = String(result.result.asset).trim_prefix(import_project.trim_suffix("/") + "/")
-					catalog.move_assets([id], import_folder if catalog.folders.has(import_folder) else "")
+					assets.register_ingestion(result.result.asset)
 			else:
 				_log(result.get("error", "Ingestion failed"))
 			_start_next_import()
