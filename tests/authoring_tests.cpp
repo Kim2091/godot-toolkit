@@ -51,6 +51,17 @@ int main() {
     check(std::abs(doc.scene()["materials"][0]["metallic"].get<float>() - 0.8f) < 0.001, "Omitted shader inputs must be authorable");
     set(material, "inputs:wrap_mode_u", 2);
     check(doc.scene()["materials"][0]["wrap_mode_u"] == 2, "Material selection must target its shader, including uint attributes");
+    // Remix Plus inputs: two-component texture transforms and the clear coat.
+    set(shader, "inputs:texture_scale", Json::array({2.0, 0.5}));
+    check(field(doc, shader, "inputs:texture_scale")["value"] == Json::array({2.0, 0.5}), "Texture scale authors as two values");
+    {
+      bool rejected = false;
+      try { set(shader, "inputs:texture_scale", Json::array({1.0, 1.0, 1.0})); } catch (const std::exception&) { rejected = true; }
+      check(rejected, "A two-value input rejects three");
+    }
+    set(shader, "inputs:clear_coat_weight", 0.75);
+    check(std::abs(field(doc, shader, "inputs:clear_coat_weight")["value"].get<float>() - 0.75f) < 0.001, "Clear coat weight is authorable");
+    check(field(doc, shader, "inputs:anisotropy")["property"] == "inputs:anisotropy", "Anisotropy authors the runtime's input name");
     check(!doc.scene()["materials"][0].contains("iridescence"), "No thin film until enabled");
     check(field(doc, shader, "openremix:iridescence:filmIor")["enabled_by"] == "inputs:enable_thin_film", "Iridescence controls follow the thin-film switch");
     set(shader, "inputs:enable_thin_film", true);

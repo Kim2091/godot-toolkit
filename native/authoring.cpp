@@ -39,6 +39,7 @@ Json read_value(const UsdAttribute& attr, const Json& fallback) {
   if (value.IsHolding<TfToken>()) return value.Get<TfToken>().GetString();
   if (value.IsHolding<SdfAssetPath>()) return value.Get<SdfAssetPath>().GetAssetPath();
   if (value.IsHolding<GfVec3f>()) { auto v = value.Get<GfVec3f>(); return {v[0], v[1], v[2]}; }
+  if (value.IsHolding<GfVec2f>()) { auto v = value.Get<GfVec2f>(); return {v[0], v[1]}; }
   return fallback;
 }
 Json fields_for(const UsdPrim& selected) {
@@ -218,12 +219,64 @@ Json fields_for(const UsdPrim& selected) {
   // Remix's runtime reads inputs:anisotropy, from 0 to 1, and no map: author that.
   add("inputs:anisotropy", "Anisotropy Amount", "Base Material", "float", 0.f, 0, 1)
     ["tooltip"] = "Stretches highlights along the surface, like brushed metal. Remix and Remix Plus only; OpenRemix does not render it yet.";
+  texture("inputs:tangent_texture", "Tangent Map", "Base Material")
+    ["tooltip"] = "The direction anisotropic highlights stretch along, per pixel. Remix and Remix Plus.";
   add("inputs:metallic_constant", "Metallic Amount", "Base Material", "float", 0.f, 0, 1);
   texture("inputs:metallic_texture", "Metallic Map", "Base Material");
   normal("Base Material");
+  auto& tint = add("inputs:albedo_tint", "Albedo Tint", "Base Material", "color3f", {1, 1, 1}, 0, 16, "vector");
+  tint["axes"] = {"R", "G", "B"};
+  tint["tooltip"] = "Multiplies the albedo map's colour (gamma space), up to 16. Remix Plus.";
+  auto& encoding = add("inputs:roughness_encoding", "Roughness Map Encoding", "Base Material", "int", 0);
+  choices(encoding, {0, 2, 3}, {"Roughness", "Smoothness in red", "Smoothness in green"});
+  encoding["tooltip"] = "How the roughness map stores its value: as roughness, or as smoothness (1 - roughness) in one channel. Remix Plus.";
   iridescence();
   emission("Emissive Mask Map");
   shared();
+  toggle("inputs:enable_emission_animated_only", "Animate Emission Only", "Animation")
+    ["tooltip"] = "Play the sprite sheet on the emissive map only; the other maps keep the whole texture. Remix Plus.";
+  // Texture transform (Remix Plus): applied to every map of the material.
+  auto& scale = add("inputs:texture_scale", "Scale", "Texture Transform", "float2", {1, 1}, -65504, 65504, "vector");
+  scale["axes"] = {"U", "V"};
+  scale["tooltip"] = "Per-axis texture scale, before rotation. Remix Plus.";
+  auto& offset = add("inputs:texture_offset", "Offset", "Texture Transform", "float2", {0, 0}, -65504, 65504, "vector");
+  offset["axes"] = {"U", "V"};
+  offset["tooltip"] = "Added after scale and rotation, in UV units. Remix Plus.";
+  add("inputs:texture_rotation", "Rotation (degrees)", "Texture Transform", "float", 0.f, -65504, 65504)
+    ["tooltip"] = "Around the UV origin, after scale and before offset. Remix Plus.";
+  add("inputs:texture_scroll_rate", "Scroll Rate", "Texture Transform", "float", 0.f, -65504, 65504)
+    ["tooltip"] = "UV units per second. Zero keeps the texture still. Remix Plus.";
+  add("inputs:texture_scroll_angle", "Scroll Direction (degrees)", "Texture Transform", "float", 0.f, -65504, 65504)
+    ["tooltip"] = "0 scrolls along U, 90 along V. Remix Plus.";
+  // Clear coat and pearlescent tint (Remix Plus, documentation/ClearCoatMaterial.md).
+  add("inputs:clear_coat_weight", "Clear Coat Weight", "Clear Coat", "float", 0.f, 0, 1)
+    ["tooltip"] = "A second, glossy layer over the material, like lacquer or varnish. 0 turns it off. Remix Plus.";
+  add("inputs:clear_coat_roughness", "Clear Coat Roughness", "Clear Coat", "float", 0.f, 0, 1)
+    ["tooltip"] = "The coat's roughness. Lacquer is about 0.02 to 0.1. Remix Plus.";
+  add("inputs:pearlescent_color", "Pearlescent Color", "Clear Coat", "color3f", {0, 0, 0}, 0, 1, "color")
+    ["tooltip"] = "The colour the albedo turns to at grazing angles. Remix Plus.";
+  add("inputs:pearlescent_weight", "Pearlescent Weight", "Clear Coat", "float", 0.f, 0, 1)
+    ["tooltip"] = "How far the albedo turns to the pearlescent colour at grazing angles. 0 turns it off. Remix Plus.";
+  add("inputs:pearlescent_exponent", "Pearlescent Falloff", "Clear Coat", "float", 3.f, 0.1, 32)
+    ["tooltip"] = "Higher keeps the tint nearer the silhouette. Remix Plus.";
+  // Metalness from a specular map (Remix Plus spec/gloss): with a smoothness-in-green roughness map, whose red holds the specular level.
+  add("inputs:specular_metal_strength", "Metal From Specular", "Specular Map", "float", 0.f, 0, 1)
+    ["tooltip"] = "Derive metalness from the specular level in the roughness map's red channel (needs Smoothness in green). 0 turns it off. Remix Plus.";
+  auto& ramp = add("inputs:specular_metal_params", "Specular Low / High / Albedo Max", "Specular Map", "color3f", {0.35, 0.65, 1}, 0, 1, "vector");
+  ramp["axes"] = {"Specular level where metalness starts", "Specular level where it is full", "Albedo luminance where it fades out (1: never)"};
+  ramp["tooltip"] = "The ramp from specular level to metalness. Remix Plus.";
+  add("inputs:specular_metal_tint", "Specular Tint", "Specular Map", "color3f", {0, 0, 0}, 0, 1, "color")
+    ["tooltip"] = "Weights the specular level by channel. Remix Plus.";
+  // DLSS Ray Reconstruction guidance (Remix Plus).
+  toggle("inputs:enable_dlss_control_mask", "DLSS Control Mask", "DLSS", true)
+    ["tooltip"] = "Let Ray Reconstruction's control mask treat this surface. Remix Plus.";
+  add("inputs:dlss_control_mask_intensity", "Mask Intensity", "DLSS", "float", 1.f, 0, 1)["enabled_by"] = "inputs:enable_dlss_control_mask";
+  add("inputs:dlss_control_mask_tone_strength", "Tone Strength", "DLSS", "float", 0.3f, 0, 1)["enabled_by"] = "inputs:enable_dlss_control_mask";
+  add("inputs:dlss_control_mask_structural_strength", "Structural Strength", "DLSS", "float", 0.7f, 0, 1)["enabled_by"] = "inputs:enable_dlss_control_mask";
+  toggle("inputs:sky_lit_particle", "Sky-lit Particle", "Particles")
+    ["tooltip"] = "A particle that takes the sky's ambient light, like smoke or dust outdoors. Remix Plus.";
+  texture("inputs:secondary_texture", "Secondary Texture", "Particles")
+    ["tooltip"] = "The second texture blended in when Remix bakes terrain. Remix Plus.";
   toggle("inputs:use_legacy_alpha_state", "Use Legacy Alpha State", "Alpha Blending", true)
     ["tooltip"] = "Use each captured instance's alpha test and blend settings. Disable to override them with this material.";
   toggle("inputs:blend_enabled", "Blend Enabled", "Alpha Blending")["disabled_by"] = "inputs:use_legacy_alpha_state";
@@ -358,7 +411,7 @@ void Document::set_authoring_property(const Json& request, bool reset) {
       throw std::runtime_error("Color components must be between zero and one");
   } else if (control == "bool" && !value.is_boolean()) throw std::runtime_error("Expected a checkbox value");
   else if (control == "vector") {
-    if (!value.is_array() || value.size() != 3) throw std::runtime_error("Expected an X, Y, Z vector");
+    if (!value.is_array() || value.size() != field["default"].size()) throw std::runtime_error("Expected " + std::to_string(field["default"].size()) + " values");
     for (auto& component : value) if (!component.is_number() || !std::isfinite(component.get<double>()) ||
         component.get<double>() < field["min"].get<double>() || component.get<double>() > field["max"].get<double>())
       throw std::runtime_error("Vector components must be finite and within the supported range");

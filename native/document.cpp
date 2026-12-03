@@ -113,6 +113,7 @@ Json value_json(const VtValue& v) {
   if (v.IsHolding<SdfAssetPath>()) return v.Get<SdfAssetPath>().GetAssetPath();
   if (v.IsHolding<GfVec3f>()) { auto x = v.Get<GfVec3f>(); return {x[0], x[1], x[2]}; }
   if (v.IsHolding<GfVec3d>()) { auto x = v.Get<GfVec3d>(); return {x[0], x[1], x[2]}; }
+  if (v.IsHolding<GfVec2f>()) { auto x = v.Get<GfVec2f>(); return {x[0], x[1]}; }
   return nullptr;
 }
 void set_value(const UsdAttribute& attr, const Json& value) {
@@ -128,6 +129,10 @@ void set_value(const UsdAttribute& attr, const Json& value) {
   else if (type == SdfValueTypeNames->Asset) ok = attr.Set(SdfAssetPath(value.get<std::string>()));
   else if (type.GetType() == TfType::Find<GfVec3f>()) ok = attr.Set(GfVec3f(vector3(value)));
   else if (type.GetType() == TfType::Find<GfVec3d>()) ok = attr.Set(vector3(value));
+  else if (type.GetType() == TfType::Find<GfVec2f>()) {
+    if (!value.is_array() || value.size() != 2) throw std::runtime_error("Expected two values");
+    ok = attr.Set(GfVec2f(value[0].get<float>(), value[1].get<float>()));
+  }
   else throw std::runtime_error("This attribute type is read-only: " + type.GetAsToken().GetString());
   if (!ok) throw std::runtime_error("USD rejected the property value");
 }
