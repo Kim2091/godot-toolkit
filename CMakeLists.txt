@@ -58,6 +58,17 @@ add_executable(remix-editor-cli native/cli.cpp)
 target_link_libraries(remix-editor-cli PRIVATE editor_document)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/app/scripts/openremix_settings.json")
 file(READ "${CMAKE_SOURCE_DIR}/app/scripts/openremix_settings.json" OPENREMIX_SETTINGS_SCHEMA)
+# MSVC limits one string literal to about 16 KB: embed the schema as adjacent
+# raw literals, which the compiler joins.
+string(LENGTH "${OPENREMIX_SETTINGS_SCHEMA}" OPENREMIX_SETTINGS_SCHEMA_LENGTH)
+set(OPENREMIX_SETTINGS_SCHEMA_LITERAL "")
+set(OPENREMIX_SETTINGS_SCHEMA_OFFSET 0)
+while(OPENREMIX_SETTINGS_SCHEMA_OFFSET LESS OPENREMIX_SETTINGS_SCHEMA_LENGTH)
+  string(SUBSTRING "${OPENREMIX_SETTINGS_SCHEMA}" ${OPENREMIX_SETTINGS_SCHEMA_OFFSET} 8000 OPENREMIX_SETTINGS_SCHEMA_PIECE)
+  string(APPEND OPENREMIX_SETTINGS_SCHEMA_LITERAL "R\"schema(${OPENREMIX_SETTINGS_SCHEMA_PIECE})schema\"
+")
+  math(EXPR OPENREMIX_SETTINGS_SCHEMA_OFFSET "${OPENREMIX_SETTINGS_SCHEMA_OFFSET} + 8000")
+endwhile()
 configure_file(native/openremix/settings_schema.h.in generated/openremix_settings_schema.h @ONLY)
 function(remix_renderer_worker name include_dir plus)
   add_executable(${name} native/renderer_main.cpp native/channel.cpp)

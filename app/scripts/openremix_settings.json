@@ -66,6 +66,23 @@
     "step": 0.1
   },
   {
+    "key": "relativeClamps",
+    "label": "Clamps relative to exposure",
+    "group": "Denoising",
+    "default": false,
+    "hint": "Measure the two clamps above in multiples of middle grey at the current exposure, so one value works across scenes."
+  },
+  {
+    "key": "indirectHistoryFrames",
+    "label": "Indirect history (frames)",
+    "group": "Denoising",
+    "default": 0,
+    "hint": "Frames the indirect-light denoiser averages. 0 uses NRD's default (half a second). Longer is smoother but follows changes more slowly.",
+    "min": 0,
+    "max": 63,
+    "step": 1
+  },
+  {
     "key": "primaryVisibility",
     "label": "Primary visibility",
     "group": "Sampling",
@@ -186,6 +203,37 @@
     "hint": "Accumulate samples while the camera is still. Bypasses denoising, reconstruction, TAA and SHARC; movement resets accumulation."
   },
   {
+    "key": "skySamples",
+    "label": "Sky samples",
+    "group": "Sampling",
+    "default": 2,
+    "hint": "Sky visibility rays at a path's first surface. More rays find small openings indoors more steadily.",
+    "min": 1,
+    "max": 16,
+    "step": 1
+  },
+  {
+    "key": "skyGuiding",
+    "label": "Guide sky rays",
+    "group": "Sampling",
+    "default": true,
+    "hint": "Extra sky rays favour the directions where the sky was recently found from that spot."
+  },
+  {
+    "key": "translucentIndirect",
+    "label": "Indirect light through transparent layers",
+    "group": "Sampling",
+    "default": true,
+    "hint": "Trace indirect light from glass and blended surfaces. Off, they take the light of the surface behind them (cheaper). Water always traces."
+  },
+  {
+    "key": "opacityMicromaps",
+    "label": "Opacity micromaps",
+    "group": "Sampling",
+    "default": false,
+    "hint": "Speed up alpha-tested geometry (foliage, fences) with hardware opacity micromaps. No effect without GPU support."
+  },
+  {
     "key": "localLights",
     "label": "Local lighting",
     "group": "Lighting",
@@ -275,6 +323,57 @@
     "hint": "Include sky illumination in lighting."
   },
   {
+    "key": "restir",
+    "label": "ReSTIR direct lighting",
+    "group": "Lighting",
+    "default": false,
+    "hint": "Reuse local-light samples across pixels and frames for primary lighting: cleaner shadows from many lights."
+  },
+  {
+    "key": "restirCandidates",
+    "label": "ReSTIR candidates",
+    "group": "Lighting",
+    "default": 32,
+    "hint": "Light samples each pixel considers before reuse. Used with ReSTIR on.",
+    "min": 1,
+    "max": 32,
+    "step": 1
+  },
+  {
+    "key": "restirSpatialSamples",
+    "label": "ReSTIR neighbours",
+    "group": "Lighting",
+    "default": 1,
+    "hint": "Neighbouring pixels' samples each pixel reuses. Used with ReSTIR on.",
+    "min": 0,
+    "max": 8,
+    "step": 1
+  },
+  {
+    "key": "regir",
+    "label": "Light pools per area (ReGIR)",
+    "group": "Lighting",
+    "default": true,
+    "hint": "Presample lights per world cell, so bounces and the radiance cache pick nearby lights faster."
+  },
+  {
+    "key": "softSphereLights",
+    "label": "Soft sphere lights",
+    "group": "Lighting",
+    "default": false,
+    "hint": "Light surfaces from sphere lights as a raster game's point light does, without a hard-edged disc where the sphere meets a wall."
+  },
+  {
+    "key": "localIntensity",
+    "label": "Local light intensity",
+    "group": "Lighting",
+    "default": 1,
+    "hint": "Scales every local light.",
+    "min": 0,
+    "max": 100,
+    "step": 0.05
+  },
+  {
     "key": "sharc",
     "label": "SHARC radiance cache",
     "group": "SHARC",
@@ -339,6 +438,192 @@
     "hint": "Sharpening strength, used only by FSR 3.1.",
     "min": 0,
     "max": 1,
+    "step": 0.05
+  },
+  {
+    "key": "autoExposure",
+    "label": "Auto exposure",
+    "group": "Display",
+    "default": true,
+    "hint": "Adapt exposure to the scene's brightness. Off, the manual exposure below applies."
+  },
+  {
+    "key": "exposure",
+    "label": "Manual exposure",
+    "group": "Display",
+    "default": 0.98,
+    "hint": "Exposure multiplier used when auto exposure is off.",
+    "min": 0.05,
+    "max": 8,
+    "step": 0.01
+  },
+  {
+    "key": "autoExposureTarget",
+    "label": "Auto exposure target",
+    "group": "Display",
+    "default": 0.2,
+    "hint": "The average brightness auto exposure aims for. Higher is brighter.",
+    "min": 0.02,
+    "max": 0.6,
+    "step": 0.01
+  },
+  {
+    "key": "autoExposureSpeed",
+    "label": "Auto exposure speed",
+    "group": "Display",
+    "default": 2,
+    "hint": "How quickly auto exposure adapts to a change in brightness.",
+    "min": 0.1,
+    "max": 16,
+    "step": 0.1
+  },
+  {
+    "key": "bloom",
+    "label": "Bloom",
+    "group": "Display",
+    "default": true,
+    "hint": "Glow around bright highlights."
+  },
+  {
+    "key": "bloomIntensity",
+    "label": "Bloom intensity",
+    "group": "Display",
+    "default": 0.01,
+    "hint": "How much of the image the bloom adds. Used with Bloom on.",
+    "min": 0,
+    "max": 1,
+    "step": 0.005
+  },
+  {
+    "key": "bloomRadius",
+    "label": "Bloom radius",
+    "group": "Display",
+    "default": 0.85,
+    "hint": "How far the glow spreads. Used with Bloom on.",
+    "min": 0,
+    "max": 1,
+    "step": 0.05
+  },
+  {
+    "key": "contrast",
+    "label": "Contrast",
+    "group": "Display",
+    "default": false,
+    "hint": "Per-channel contrast before tonemapping, pivoting on middle grey."
+  },
+  {
+    "key": "contrastAmount",
+    "label": "Contrast amount",
+    "group": "Display",
+    "default": 1.15,
+    "hint": "Above 1 adds contrast, below 1 removes it. Used with Contrast on.",
+    "min": 0.5,
+    "max": 2,
+    "step": 0.05
+  },
+  {
+    "key": "chromaticAberration",
+    "label": "Chromatic aberration",
+    "group": "Display",
+    "default": false,
+    "hint": "Lens colour fringing towards the image's edges."
+  },
+  {
+    "key": "chromaticAberrationAmount",
+    "label": "Chromatic aberration amount",
+    "group": "Display",
+    "default": 0.002,
+    "hint": "The red and blue channels' displacement at the image's left and right edges, as a fraction of its width.",
+    "min": 0,
+    "max": 0.02,
+    "step": 0.0005
+  },
+  {
+    "key": "volumetrics",
+    "label": "Volumetric fog",
+    "group": "Volumetrics",
+    "default": false,
+    "hint": "A fog lit by every light, with light shafts."
+  },
+  {
+    "key": "volumetricOverride",
+    "label": "Use these fog settings",
+    "group": "Volumetrics",
+    "default": true,
+    "hint": "Use the visibility distance below. Off, the fog follows the game's own fog."
+  },
+  {
+    "key": "volumetricDistance",
+    "label": "Visibility distance (m)",
+    "group": "Volumetrics",
+    "default": 2000,
+    "hint": "How far one sees through the fog: 5% of the light is left there. Shorter is thicker fog.",
+    "min": 0.01,
+    "max": 100000,
+    "step": 1
+  },
+  {
+    "key": "volumetricMaxDistance",
+    "label": "Fog range (m)",
+    "group": "Volumetrics",
+    "default": 250,
+    "hint": "How far from the camera the fog is computed.",
+    "min": 1,
+    "max": 100000,
+    "step": 1
+  },
+  {
+    "key": "volumetricIndirect",
+    "label": "Indirect light in fog",
+    "group": "Volumetrics",
+    "default": true,
+    "hint": "The fog also takes light reflected by surfaces around it. Off: the sun, sky and local lights alone."
+  },
+  {
+    "key": "volumetricHalfResolution",
+    "label": "Half resolution",
+    "group": "Volumetrics",
+    "default": true,
+    "hint": "Compute the fog's scattered light at half resolution, which is much cheaper."
+  },
+  {
+    "key": "volumetricSunScale",
+    "label": "Sun in fog",
+    "group": "Volumetrics",
+    "default": 1,
+    "hint": "The sun's share of the fog's light.",
+    "min": 0,
+    "max": 16,
+    "step": 0.05
+  },
+  {
+    "key": "volumetricLightScale",
+    "label": "Lights in fog",
+    "group": "Volumetrics",
+    "default": 1,
+    "hint": "Local lights' share of the fog's light.",
+    "min": 0,
+    "max": 16,
+    "step": 0.05
+  },
+  {
+    "key": "volumetricEmissiveScale",
+    "label": "Emissive surfaces in fog",
+    "group": "Volumetrics",
+    "default": 1,
+    "hint": "Emissive surfaces' share of the fog's light.",
+    "min": 0,
+    "max": 16,
+    "step": 0.05
+  },
+  {
+    "key": "volumetricSkyScale",
+    "label": "Sky in fog",
+    "group": "Volumetrics",
+    "default": 1,
+    "hint": "The sky's share of the fog's light.",
+    "min": 0,
+    "max": 16,
     "step": 0.05
   }
 ]

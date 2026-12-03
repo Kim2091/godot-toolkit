@@ -133,7 +133,9 @@ func _advanced_values() -> Dictionary:
 			var value = control.get_selected_metadata()
 			result[option.key] = value if option.default is String else int(value)
 		elif control is CheckButton: result[option.key] = control.button_pressed
-		else: result[option.key] = int(control.value) if option.step == 1 else control.value
+		# A SpinBox snaps from its minimum, leaving float noise (0.98 reads back as
+		# 0.9800000000000001): read the value as typed, to the step's precision.
+		else: result[option.key] = int(control.value) if option.step == 1 else float("%.6f" % control.value)
 	return result
 
 func _refresh_advanced() -> void:
@@ -183,7 +185,7 @@ func _refresh_runtime() -> void:
 	else:
 		var cache := "Caching" if state.get("sharc_caching", false) else "Enabled (idle)" if state.get("sharc", false) else "Off"
 		var filter := "On" if state.get("local_firefly_filter", false) else "Inactive" if effective.get("pathtrace", {}).get("localFireflyFilter", false) else "Off"
-		var reconstruction_name: String = {"none": "Native", "fsr31": "FSR 3.1", "dlss": "DLSS SR"}.get(effective.get("upscaler", "none"), "Native")
+		var reconstruction_name: String = {"none": "Native", "fsr31": "FSR 3.1", "dlss": "DLSS SR", "xess": "XeSS SR"}.get(effective.get("upscaler", "none"), "Native")
 		lines.append("Live viewport: %s · NRD %s · SIGMA %s · TAA %s\nPBR firefly filter: %s · SHARC: %s" % [
 			"DLSS RR" if effective.get("ray_reconstruction", false) else reconstruction_name,
 			"On" if state.get("nrd", false) else "Off", "On" if state.get("sigma", false) else "Off",
@@ -252,7 +254,7 @@ func _refresh_capabilities() -> void:
 	var dlss: bool = capabilities.get("dlss", false)
 	for i in upscaler.item_count:
 		var key: String = upscaler.get_item_metadata(i)
-		var unavailable: bool = (key == "dlss" and not dlss) or (key == "nis" and not capabilities.get("nis", false)) or (key == "fsr31" and not capabilities.get("fsr31", false))
+		var unavailable: bool = (key == "dlss" and not dlss) or (key == "nis" and not capabilities.get("nis", false)) or (key == "fsr31" and not capabilities.get("fsr31", false)) or (key == "xess" and (OS.get_name() != "Windows" or not capabilities.get("pathtrace", false)))
 		upscaler.set_item_disabled(i, unavailable)
 		upscaler.set_item_tooltip(i, "Unavailable on the active GPU/runtime" if unavailable else "")
 	var rr: bool = capabilities.get("ray_reconstruction", false)

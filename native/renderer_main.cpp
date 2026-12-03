@@ -576,7 +576,8 @@ public:
       checked(query_backend_(&backend), "Query effective backend");
       checked(query_reconstruction_(&reconstruction), "Query effective reconstruction");
       effective_settings_["backend"] = backend.activeBackend ? "pathtrace" : "raster";
-      effective_settings_["upscaler"] = reconstruction.activeBackend >= 2 ? "dlss" : reconstruction.activeBackend == 1 ? "fsr31" : "none";
+      // activeBackend: 0 native, 1 FSR 3.1, 2 DLSS SR, 3 DLSS RR, 4 XeSS SR (remix_reconstruction_ext.h).
+      effective_settings_["upscaler"] = reconstruction.activeBackend == 4 ? "xess" : reconstruction.activeBackend >= 2 ? "dlss" : reconstruction.activeBackend == 1 ? "fsr31" : "none";
       effective_settings_["ray_reconstruction"] = reconstruction.activeBackend == 3;
       effective_settings_["fallback_reason"] = requested_settings_.backend == "pathtrace" && backend.activeBackend == 0 ? backend.unavailableReason : requested_settings_.backend == "pathtrace" && requested_settings_.upscaler != "none" ? reconstruction.fallbackReason : "";
       Json runtime = Json::object();
