@@ -62,6 +62,20 @@ int main() {
     set(shader, "inputs:clear_coat_weight", 0.75);
     check(std::abs(field(doc, shader, "inputs:clear_coat_weight")["value"].get<float>() - 0.75f) < 0.001, "Clear coat weight is authorable");
     check(field(doc, shader, "inputs:anisotropy")["property"] == "inputs:anisotropy", "Anisotropy authors the runtime's input name");
+    // Sprite sheets, displacement and Remix Plus inputs reach the material the viewport submits.
+    set(shader, "inputs:sprite_sheet_rows", 4);
+    set(shader, "inputs:sprite_sheet_cols", 2);
+    set(shader, "inputs:sprite_sheet_fps", 12);
+    set(shader, "inputs:displace_out", 0.1);
+    {
+      const auto submitted = doc.scene()["materials"][0];
+      check(submitted["sprite_sheet"]["rows"] == 4 && submitted["sprite_sheet"]["columns"] == 2 && submitted["sprite_sheet"]["fps"] == 12,
+            "The sprite sheet reaches the viewport");
+      check(std::abs(submitted["displace_out"].get<float>() - 0.1f) < 1e-6f, "Displacement reaches the viewport");
+      check(submitted["remix_plus"]["texture_transform"]["scale"] == Json::array({2.0, 0.5}) &&
+              std::abs(submitted["remix_plus"]["clear_coat"]["weight"].get<float>() - 0.75f) < 1e-6f,
+            "Remix Plus's texture transform and clear coat reach the viewport");
+    }
     // OpenRemix's extensions as openremix:* attributes reach the material JSON the viewport submits.
     set(shader, "openremix:metal:color", Json::array({0.9, 0.8, 0.5}));
     set(shader, "openremix:remap:roughness:channel", 3);

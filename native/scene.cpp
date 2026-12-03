@@ -210,6 +210,62 @@ Json material_json(const UsdShadeMaterial& material, Json& warnings) {
       {"single_scattering_texture", texture(shader, "inputs:subsurface_single_scattering_texture", warnings)},
       {"radius_texture", texture(shader, "inputs:subsurface_radius_texture", warnings)}};
   }
+  // Sprite sheets, displacement and anisotropy (AperturePBR inputs every
+  // runtime's API takes), and Remix Plus's inputs (sent to Remix Plus only).
+  result["sprite_sheet"] = {
+      {"rows", int(number_attribute(shader, "inputs:sprite_sheet_rows", 1, 255))},
+      {"columns", int(number_attribute(shader, "inputs:sprite_sheet_cols", 1, 255))},
+      {"fps", int(number_attribute(shader, "inputs:sprite_sheet_fps", 0, 255))}};
+  result["height_texture"] = texture(shader, "inputs:height_texture", warnings);
+  result["displace_in"] = attribute(shader, "inputs:displace_in", 0.05f);
+  result["displace_out"] = attribute(shader, "inputs:displace_out", 0.0f);
+  result["anisotropy"] = attribute(shader, "inputs:anisotropy", 0.0f);
+  result["tangent_texture"] = texture(shader, "inputs:tangent_texture", warnings);
+  {
+    const auto pair = [](const GfVec2f& v) { return Json::array({v[0], v[1]}); };
+    const auto triple = [](const GfVec3f& v) { return Json::array({v[0], v[1], v[2]}); };
+    const auto authored = [&](const char* name) {
+      const auto attr = shader ? shader.GetAttribute(TfToken(name)) : UsdAttribute();
+      return attr && attr.HasAuthoredValue();
+    };
+    Json plus = Json::object();
+    if (authored("inputs:albedo_tint")) plus["albedo_tint"] = triple(attribute(shader, "inputs:albedo_tint", GfVec3f(1.f)));
+    for (const char* name : {"inputs:texture_scale", "inputs:texture_offset", "inputs:texture_rotation", "inputs:texture_scroll_rate", "inputs:texture_scroll_angle"})
+      if (authored(name)) {
+        plus["texture_transform"] = {
+            {"scale", pair(attribute(shader, "inputs:texture_scale", GfVec2f(1.f)))},
+            {"offset", pair(attribute(shader, "inputs:texture_offset", GfVec2f(0.f)))},
+            {"rotation", attribute(shader, "inputs:texture_rotation", 0.0f)},
+            {"scroll_rate", attribute(shader, "inputs:texture_scroll_rate", 0.0f)},
+            {"scroll_angle", attribute(shader, "inputs:texture_scroll_angle", 0.0f)}};
+        break;
+      }
+    for (const char* name : {"inputs:clear_coat_weight", "inputs:clear_coat_roughness", "inputs:pearlescent_color", "inputs:pearlescent_weight", "inputs:pearlescent_exponent"})
+      if (authored(name)) {
+        plus["clear_coat"] = {
+            {"weight", attribute(shader, "inputs:clear_coat_weight", 0.0f)},
+            {"roughness", attribute(shader, "inputs:clear_coat_roughness", 0.0f)},
+            {"pearlescent_color", triple(attribute(shader, "inputs:pearlescent_color", GfVec3f(0.f)))},
+            {"pearlescent_weight", attribute(shader, "inputs:pearlescent_weight", 0.0f)},
+            {"pearlescent_exponent", attribute(shader, "inputs:pearlescent_exponent", 3.0f)}};
+        break;
+      }
+    for (const char* name : {"inputs:roughness_encoding", "inputs:specular_metal_strength", "inputs:specular_metal_params", "inputs:specular_metal_tint"})
+      if (authored(name)) {
+        plus["spec_gloss"] = {
+            {"roughness_encoding", int(number_attribute(shader, "inputs:roughness_encoding", 0, 3))},
+            {"metal_strength", attribute(shader, "inputs:specular_metal_strength", 0.0f)},
+            {"params", triple(attribute(shader, "inputs:specular_metal_params", GfVec3f(.35f, .65f, 1.f)))},
+            {"tint", triple(attribute(shader, "inputs:specular_metal_tint", GfVec3f(0.f)))}};
+        break;
+      }
+    plus["dlss_control_mask"] = {
+        {"enabled", attribute(shader, "inputs:enable_dlss_control_mask", true)},
+        {"intensity", attribute(shader, "inputs:dlss_control_mask_intensity", 1.0f)},
+        {"tone", attribute(shader, "inputs:dlss_control_mask_tone_strength", 0.3f)},
+        {"structural", attribute(shader, "inputs:dlss_control_mask_structural_strength", 0.7f)}};
+    result["remix_plus"] = plus;
+  }
   // OpenRemix's material extensions (remix_native_ext.h), authored as
   // openremix:* attributes outside the MDL inputs. Each is read only where
   // its attributes are authored, and only where the runtime accepts it:
