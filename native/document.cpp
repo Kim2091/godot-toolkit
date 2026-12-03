@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <algorithm>
 #include <fstream>
 #include <set>
 #include <stdexcept>
@@ -53,7 +54,21 @@ std::string layer_type(const SdfLayerHandle& layer) {
   return it != data.end() && it->second.IsHolding<std::string>() ? it->second.Get<std::string>() : std::string();
 }
 bool is_capture(const SdfLayerHandle& layer) { return layer_type(layer) == "capture"; }
+// The project file (workfile) only composes the mod and captures; authoring goes
+// into a replacement layer, as in the RTX Remix Toolkit. A mod opened on its own
+// is its own root, and stays authorable.
+bool authorable(const SdfLayerHandle& layer) {
+  const auto type = layer_type(layer);
+  return type != "capture" && type != "workfile" && layer->PermissionToEdit();
+}
 constexpr const char* capture_catalog = "remix_studio_captures";
+// The folder the project lists captures from (a game's rtx-remix/captures), relative to the workfile.
+constexpr const char* capture_directory_key = "remix_studio_capture_directory";
+bool usd_file(const fs::path& path) {
+  auto extension = path.extension().string();
+  std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
+  return extension == ".usd" || extension == ".usda" || extension == ".usdc";
+}
 constexpr const char* standalone_root = "/RootNode/StudioAssets";
 const TfToken replacement_tag("remixStudioMeshReplacement");
 const TfToken replacement_restore("remixStudioMeshRestore");
@@ -98,6 +113,7 @@ Json value_json(const VtValue& v) {
   if (v.IsHolding<SdfAssetPath>()) return v.Get<SdfAssetPath>().GetAssetPath();
   if (v.IsHolding<GfVec3f>()) { auto x = v.Get<GfVec3f>(); return {x[0], x[1], x[2]}; }
   if (v.IsHolding<GfVec3d>()) { auto x = v.Get<GfVec3d>(); return {x[0], x[1], x[2]}; }
+  if (v.IsHolding<GfVec2f>()) { auto x = v.Get<GfVec2f>(); return {x[0], x[1]}; }
   return nullptr;
 }
 void set_value(const UsdAttribute& attr, const Json& value) {
@@ -113,6 +129,10 @@ void set_value(const UsdAttribute& attr, const Json& value) {
   else if (type == SdfValueTypeNames->Asset) ok = attr.Set(SdfAssetPath(value.get<std::string>()));
   else if (type.GetType() == TfType::Find<GfVec3f>()) ok = attr.Set(GfVec3f(vector3(value)));
   else if (type.GetType() == TfType::Find<GfVec3d>()) ok = attr.Set(vector3(value));
+  else if (type.GetType() == TfType::Find<GfVec2f>()) {
+    if (!value.is_array() || value.size() != 2) throw std::runtime_error("Expected two values");
+    ok = attr.Set(GfVec2f(value[0].get<float>(), value[1].get<float>()));
+  }
   else throw std::runtime_error("This attribute type is read-only: " + type.GetAsToken().GetString());
   if (!ok) throw std::runtime_error("USD rejected the property value");
 }
@@ -159,16 +179,17 @@ void Document::open(const fs::path& requested) {
     if (authoring != dict.end() && authoring->second.IsHolding<std::string>())
       target = SdfLayer::FindOrOpenRelativeToLayer(next->GetRootLayer(), authoring->second.Get<std::string>());
   }
+  if (target && !authorable(target)) target = nullptr;
   for (auto layer : next->GetLayerStack(false)) {
-    if (!target && !is_capture(layer) && layer != next->GetRootLayer()) target = layer;
+    if (!target && authorable(layer) && layer != next->GetRootLayer()) target = layer;
   }
   if (!target) target = next->GetRootLayer();
-  if (is_capture(target) || !target->PermissionToEdit()) throw std::runtime_error("No writable replacement layer");
+  if (!authorable(target)) throw std::runtime_error("No writable replacement layer: the project file only composes layers. Add a mod layer (mod.usda) to author into.");
   stage_ = next;
   edit_layer_ = target;
   stage_->SetEditTarget(edit_layer_);
   project_path_ = path;
-  undo_.clear(); redo_.clear(); saved_layers_.clear();
+  undo_.clear(); redo_.clear(); saved_layers_.clear(); retained_layers_.clear();
   for (auto layer : stage_->GetLayerStack(false)) saved_layers_[layer->GetIdentifier()] = layer_text(layer);
   ++revision_;
 }
@@ -212,7 +233,7 @@ Json Document::captures() const {
   Json result = Json::array();
   std::set<std::string> seen;
   const auto metadata = root->GetCustomLayerData();
-  auto append = [&](const std::string& asset) {
+  auto append = [&](const std::string& asset, bool attached) {
     auto path = fs::weakly_canonical(fs::path(root->GetRealPath()).parent_path() / asset);
     const auto id = relative_asset(path, root);
     if (!seen.insert(id).second) return;
@@ -222,17 +243,60 @@ Json Document::captures() const {
       if (resolved == path) active = true;
     }
     result.push_back({{"id", id}, {"path", path.generic_string()}, {"name", path.filename().string()},
-      {"active", active}, {"missing", !fs::is_regular_file(path)}});
+      {"active", active}, {"attached", attached}, {"missing", !fs::is_regular_file(path)}});
   };
   auto stored = metadata.find(capture_catalog);
   if (stored != metadata.end() && stored->second.IsHolding<VtStringArray>())
-    for (const auto& path : stored->second.Get<VtStringArray>()) append(path);
+    for (const auto& path : stored->second.Get<VtStringArray>()) append(path, true);
   // Discover captures in existing workfiles without changing their metadata.
   for (const auto& asset : root->GetSubLayerPaths()) {
     auto layer = SdfLayer::FindOrOpenRelativeToLayer(root, asset);
-    if (layer && is_capture(layer)) append(asset);
+    if (layer && is_capture(layer)) append(asset, true);
+  }
+  // Every USD file in the capture folder is listed; one attaches when first selected.
+  // Remix writes only captures there, so the files are not opened to check.
+  std::error_code error;
+  const auto directory = capture_directory();
+  if (!directory.empty() && fs::is_directory(directory, error)) {
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::directory_iterator(directory, error))
+      if (entry.is_regular_file(error) && usd_file(entry.path())) files.push_back(entry.path());
+    std::sort(files.begin(), files.end());
+    for (const auto& file : files) append(relative_asset(file, root), false);
   }
   return result;
+}
+
+fs::path Document::capture_directory() const {
+  auto root = stage_->GetRootLayer();
+  const auto base = fs::path(root->GetRealPath()).parent_path();
+  const auto metadata = root->GetCustomLayerData();
+  auto stored = metadata.find(capture_directory_key);
+  if (stored != metadata.end() && stored->second.IsHolding<std::string>() && !stored->second.Get<std::string>().empty())
+    return fs::weakly_canonical(base / stored->second.Get<std::string>());
+  // Unset, it is the folder of the project's first capture: a game's rtx-remix/captures.
+  auto catalog = metadata.find(capture_catalog);
+  if (catalog != metadata.end() && catalog->second.IsHolding<VtStringArray>() && !catalog->second.Get<VtStringArray>().empty())
+    return fs::weakly_canonical(base / catalog->second.Get<VtStringArray>()[0]).parent_path();
+  for (const auto& asset : root->GetSubLayerPaths()) {
+    auto layer = SdfLayer::FindOrOpenRelativeToLayer(root, asset);
+    if (layer && is_capture(layer)) return fs::weakly_canonical(base / std::string(asset)).parent_path();
+  }
+  return {};
+}
+
+void Document::set_capture_directory(const fs::path& path) {
+  require_stage();
+  auto root = stage_->GetRootLayer();
+  const auto absolute = fs::weakly_canonical(path.is_absolute() ? path : project_path_.parent_path() / path);
+  if (!fs::is_directory(absolute)) throw std::runtime_error("Capture folder does not exist: " + absolute.string());
+  if (layer_type(root) == "replacement")
+    throw std::runtime_error(root->GetDisplayName() + " is a mod (replacement) layer. Open the project workfile to set its capture folder.");
+  edit_layer("Set capture folder", root, [&] {
+    auto metadata = root->GetCustomLayerData();
+    metadata[capture_directory_key] = VtValue(fs::relative(absolute, fs::path(root->GetRealPath()).parent_path()).generic_string());
+    root->SetCustomLayerData(metadata);
+  });
 }
 
 void Document::select_capture(const fs::path& path, bool add) {
@@ -314,9 +378,17 @@ Json Document::describe() const {
     if (prim.GetTypeName() == TfToken("OmniGraph"))
       warnings.push_back("Preserved without editing support: " + prim.GetPath().GetString());
   }
+  // Each layer's parent: the layer whose sublayer list names it.
+  std::map<std::string, std::string> parents;
+  for (auto layer : stage_->GetLayerStack(false))
+    for (const auto& path : layer->GetSubLayerPaths())
+      if (auto child = SdfLayer::FindOrOpenRelativeToLayer(layer, path))
+        parents.emplace(child->GetIdentifier(), layer->GetIdentifier());
   for (auto layer : stage_->GetLayerStack(false)) {
+    const auto parent = parents.find(layer->GetIdentifier());
     layers.push_back({{"id", layer->GetIdentifier()}, {"name", layer->GetDisplayName()},
-      {"capture", is_capture(layer)}, {"editable", !is_capture(layer) && layer->PermissionToEdit()},
+      {"parent", parent == parents.end() ? std::string() : parent->second}, {"path", layer->GetRealPath()},
+      {"capture", is_capture(layer)}, {"workfile", layer_type(layer) == "workfile"}, {"editable", authorable(layer)},
       {"selected", layer == edit_layer_}});
   }
   for (const auto& error : stage_->GetCompositionErrors()) warnings.push_back(error->ToString());
@@ -324,7 +396,7 @@ Json Document::describe() const {
   std::string active_capture;
   for (const auto& capture : capture_list) if (capture["active"].get<bool>()) { active_capture = capture["id"]; break; }
   return {{"open", true}, {"path", project_path_.generic_string()}, {"dirty", dirty()},
-    {"captures", capture_list}, {"active_capture", active_capture},
+    {"captures", capture_list}, {"active_capture", active_capture}, {"capture_directory", capture_directory().generic_string()},
     {"revision", revision_}, {"up_axis", UsdGeomGetStageUpAxis(stage_).GetString()},
     {"meters_per_unit", UsdGeomGetStageMetersPerUnit(stage_)}, {"prims", prims},
     {"layers", layers}, {"warnings", warnings}, {"can_undo", !undo_.empty()}, {"can_redo", !redo_.empty()}};
@@ -374,11 +446,28 @@ Json Document::inspect(const std::string& path) const {
   } catch (const std::runtime_error&) {
     result["authoring"]["editable"] = false;
   }
+  // A sublayer is weaker than the layer that composes it: where a stronger layer
+  // of the project already sets a value, an edit in the authoring layer is
+  // outvoted and does not show. Name that layer, so the panel can say so.
+  const auto stack = stage_->GetLayerStack(false);
+  const auto rank = [&](const SdfLayerHandle& layer) {
+    const auto found = std::find(stack.begin(), stack.end(), layer);
+    return found == stack.end() ? stack.size() : size_t(found - stack.begin());
+  };
+  const auto edit_rank = rank(edit_layer_);
   for (auto& field : result["authoring"]["fields"]) {
     try {
       auto owner = SdfPath(authored_path(field["path"].get<std::string>()));
-      auto spec = edit_layer_->GetAttributeAtPath(owner.AppendProperty(TfToken(field["property"].get<std::string>())));
+      const TfToken name(field["property"].get<std::string>());
+      auto spec = edit_layer_->GetAttributeAtPath(owner.AppendProperty(name));
       field["overridden"] = bool(spec && spec->HasDefaultValue());
+      if (auto attr = stage_->GetPrimAtPath(owner).GetAttribute(name)) {
+        for (const auto& strongest : attr.GetPropertyStack(UsdTimeCode::Default())) {
+          if (!strongest->HasDefaultValue()) continue;
+          if (rank(strongest->GetLayer()) < edit_rank) field["stronger_layer"] = strongest->GetLayer()->GetDisplayName();
+          break;
+        }
+      }
     } catch (const std::runtime_error&) { field["overridden"] = false; }
   }
   try {
@@ -411,24 +500,112 @@ void Document::edit_layer(const std::string& label, const SdfLayerHandle& layer,
 
 void Document::undo() {
   if (undo_.empty()) return;
+  retain_layers();
   auto entry = undo_.back();
   if (!entry.layer->ImportFromString(entry.before)) throw std::runtime_error("Could not undo USD edit");
   undo_.pop_back(); redo_.push_back(entry); ++revision_;
   last_edit_lights_only_ = entry.lights_only;
+  keep_edit_target();
 }
 void Document::redo() {
   if (redo_.empty()) return;
+  retain_layers();
   auto entry = redo_.back();
   if (!entry.layer->ImportFromString(entry.after)) throw std::runtime_error("Could not redo USD edit");
   redo_.pop_back(); undo_.push_back(entry); ++revision_;
   last_edit_lights_only_ = entry.lights_only;
+  keep_edit_target();
+}
+
+void Document::retain_layers() {
+  for (auto layer : stage_->GetLayerStack(false)) retained_layers_.insert(layer);
+}
+
+// An undone sublayer leaves the stack: author into the first remaining mod layer.
+void Document::keep_edit_target() {
+  const auto stack = stage_->GetLayerStack(false);
+  if (std::find(stack.begin(), stack.end(), edit_layer_) != stack.end()) return;
+  for (auto layer : stack)
+    if (authorable(layer)) { edit_layer_ = layer; stage_->SetEditTarget(layer); return; }
+}
+
+SdfLayerHandle Document::stack_layer(const std::string& identifier) const {
+  for (auto layer : stage_->GetLayerStack(false))
+    if (layer->GetIdentifier() == identifier) return layer;
+  throw std::runtime_error("Layer is not in this project");
+}
+
+void Document::insert_sublayer(const SdfLayerHandle& parent, const SdfLayerHandle& child, const std::string& label) {
+  if (!authorable(parent)) throw std::runtime_error("Sublayers go into a mod layer, not the project file or a capture");
+  for (auto layer : stage_->GetLayerStack(false))
+    if (layer == child) throw std::runtime_error(child->GetDisplayName() + " is already in this project");
+  if (is_capture(child)) throw std::runtime_error("A capture cannot be a mod sublayer");
+  // A layer that sublayers the parent would compose it twice.
+  for (const auto& path : child->GetSubLayerPaths())
+    if (SdfLayer::FindOrOpenRelativeToLayer(child, path) == parent)
+      throw std::runtime_error(child->GetDisplayName() + " already sublayers " + parent->GetDisplayName());
+  auto relative = fs::relative(fs::path(child->GetRealPath()), fs::path(parent->GetRealPath()).parent_path()).generic_string();
+  if (relative.rfind("../", 0) != 0) relative = "./" + relative;
+  // Strongest first, as the Toolkit inserts a new layer.
+  edit_layer(label, parent, [&] { parent->InsertSubLayerPath(relative, 0); });
+  edit_layer_ = child; stage_->SetEditTarget(child);
+}
+
+void Document::create_sublayer(const std::string& parent_id, const fs::path& path) {
+  require_stage();
+  auto parent = stack_layer(parent_id);
+  if (!authorable(parent)) throw std::runtime_error("Sublayers go into a mod layer, not the project file or a capture");
+  auto absolute = fs::absolute(path.is_absolute() ? path : fs::path(parent->GetRealPath()).parent_path() / path);
+  if (absolute.extension() != ".usda") absolute += ".usda";
+  if (fs::exists(absolute)) throw std::runtime_error("A file named " + absolute.filename().string() + " already exists; add it as an existing layer instead");
+  fs::create_directories(absolute.parent_path());
+  auto layer = SdfLayer::CreateNew(absolute.string());
+  if (!layer) throw std::runtime_error("Could not create layer " + absolute.string());
+  replacement_metadata(layer, stage_);
+  if (!layer->Save()) throw std::runtime_error("Could not save layer " + absolute.string());
+  saved_layers_[layer->GetIdentifier()] = layer_text(layer);
+  retained_layers_.insert(layer);
+  insert_sublayer(parent, layer, "Add layer " + layer->GetDisplayName());
+}
+
+void Document::add_sublayer(const std::string& parent_id, const fs::path& path) {
+  require_stage();
+  auto parent = stack_layer(parent_id);
+  const auto absolute = fs::absolute(path.is_absolute() ? path : fs::path(parent->GetRealPath()).parent_path() / path);
+  if (!fs::is_regular_file(absolute)) throw std::runtime_error("Layer file does not exist: " + absolute.string());
+  auto layer = SdfLayer::FindOrOpen(absolute.string());
+  if (!layer) throw std::runtime_error("Could not open " + absolute.string() + " as USD");
+  if (layer_type(layer) == "workfile") throw std::runtime_error("A project file cannot be a mod sublayer");
+  if (!saved_layers_.count(layer->GetIdentifier())) saved_layers_[layer->GetIdentifier()] = layer_text(layer);
+  retained_layers_.insert(layer);
+  insert_sublayer(parent, layer, "Add layer " + layer->GetDisplayName());
+}
+
+void Document::remove_sublayer(const std::string& identifier) {
+  require_stage();
+  auto child = stack_layer(identifier);
+  retain_layers();
+  for (auto parent : stage_->GetLayerStack(false)) {
+    const auto paths = parent->GetSubLayerPaths();
+    for (size_t i = 0; i < paths.size(); ++i) {
+      if (SdfLayer::FindOrOpenRelativeToLayer(parent, paths[i]) != child) continue;
+      // The project's own mod layers belong to the workfile, which is not edited here.
+      if (!authorable(parent)) throw std::runtime_error(child->GetDisplayName() + " is the project's mod layer; only its sublayers can be removed");
+      edit_layer("Remove layer " + child->GetDisplayName(), parent, [&] { parent->RemoveSubLayerPath(int(i)); });
+      keep_edit_target();
+      if (edit_layer_ == child) { edit_layer_ = parent; stage_->SetEditTarget(parent); }
+      return;
+    }
+  }
+  throw std::runtime_error("Layer is not a sublayer");
 }
 
 void Document::select_layer(const std::string& identifier) {
   require_stage();
   for (auto layer : stage_->GetLayerStack(false)) {
     if (layer->GetIdentifier() != identifier) continue;
-    if (is_capture(layer) || !layer->PermissionToEdit()) throw std::runtime_error("Layer is read-only");
+    if (layer_type(layer) == "workfile") throw std::runtime_error("The project file cannot be the authoring layer");
+    if (!authorable(layer)) throw std::runtime_error("Layer is read-only");
     edit_layer_ = layer; stage_->SetEditTarget(layer); return;
   }
   throw std::runtime_error("Layer is not in this project");
@@ -607,6 +784,19 @@ std::string Document::set_parent(const Json& request) {
   return SdfPath(displayed_parent).AppendChild(next.GetNameToken()).GetString();
 }
 
+// A new light or mesh made a child of `parent` at its origin and rotation: its
+// own local transform (a mesh's unit and axis correction, a light's aim) kept
+// relative to the parent instead of the world. A light takes no offset from it.
+std::string Document::attach_at_origin(const std::string& path, const std::string& parent, bool keep_translation) {
+  GfMatrix4d local(1);
+  bool reset = false;
+  UsdGeomXformable(stage_->GetPrimAtPath(SdfPath(path))).GetLocalTransformation(&local, &reset, UsdTimeCode::EarliestTime());
+  if (!keep_translation) local.SetTranslateOnly(GfVec3d(0));
+  const auto attached = set_parent({{"path", path}, {"parent", parent}});
+  set_transform({{"path", attached}, {"matrix", matrix_json(local)}});
+  return attached;
+}
+
 std::string Document::add_reference(const Json& request) {
   const auto selected = request.value("path", std::string());
   if (request.value("replace", false) && selected.empty()) throw std::runtime_error("Select a captured mesh to replace");
@@ -688,6 +878,8 @@ std::string Document::add_reference(const Json& request) {
   if (auto source_xform = UsdGeomXformable(source->GetDefaultPrim()))
     source_xform.GetLocalTransformation(&asset_transform, &reset, UsdTimeCode::EarliestTime());
   author_transform(UsdGeomXformable(prim), asset_transform * normalization, false);
+  if (const auto parent = request.value("parent", std::string()); !parent.empty() && !replace && selected.empty() && UsdGeomXformable(stage_->GetPrimAtPath(SdfPath(parent))))
+    return attach_at_origin(path, parent, true);
   if (request.contains("translation")) {
     if (selected.empty()) {
       UsdGeomXformCache cache(UsdTimeCode::EarliestTime());
@@ -865,6 +1057,8 @@ std::string Document::add_light(const Json& request) {
     auto preserve = stage_->OverridePrim(SdfPath(anchor)).CreateAttribute(TfToken("preserveOriginalDrawCall"), SdfValueTypeNames->Int, true);
     int previous = 1; preserve.Get(&previous); preserve.Set(previous);
   }
+  if (const auto parent = request.value("parent", std::string()); !parent.empty() && selected.empty() && UsdGeomXformable(stage_->GetPrimAtPath(SdfPath(parent))))
+    return attach_at_origin(path, parent, false);
   auto position = vector3(request.value("translation", Json::array({0, 0, 0})));
   if (request.contains("world_matrix")) {
     set_transform({{"path", path}, {"world_matrix", request.at("world_matrix")}});
@@ -892,6 +1086,7 @@ void Document::replace_material(const Json& request) {
     if (dependency.empty()) return dependency;
     auto resolved = fs::path(dependency);
     if (!resolved.is_absolute()) resolved = asset.parent_path() / resolved;
+    if (runtime_mdl_module(dependency) && !fs::exists(resolved)) return dependency;
     return relative_asset(resolved, edit_layer_);
   });
   // A reference alone is weaker than the capture's local shader inputs.
@@ -955,7 +1150,12 @@ void Document::export_mod(const fs::path& directory, bool link_assets) {
     if (!snapshot->Export(package_root.string())) throw std::runtime_error("Could not create package root");
     std::vector<SdfLayerRefPtr> layers;
     std::vector<std::string> asset_files, missing;
-    if (!UsdUtilsComputeAllDependencies(SdfAssetPath(package_root.string()), &layers, &asset_files, &missing) || !missing.empty())
+    const bool resolved = UsdUtilsComputeAllDependencies(SdfAssetPath(package_root.string()), &layers, &asset_files, &missing);
+    // AperturePBR modules referenced by name come with the runtime, as in RTX Remix mods.
+    missing.erase(std::remove_if(missing.begin(), missing.end(), [](const std::string& path) {
+      return runtime_mdl_module(fs::path(path).filename().string()) && !fs::exists(path);
+    }), missing.end());
+    if (!resolved || !missing.empty())
       throw std::runtime_error("Resolve missing package dependencies before exporting" + (missing.empty() ? std::string() : ": " + missing.front()));
     std::map<std::string, fs::path> destinations;
     size_t index = 0;
@@ -1025,6 +1225,7 @@ void Document::export_mod(const fs::path& directory, bool link_assets) {
       UsdUtilsModifyAssetPaths(copy, [&](const std::string& asset) {
         if (asset.empty()) return asset;
         auto resolved = SdfComputeAssetPathRelativeToLayer(layer, asset);
+        if (runtime_mdl_module(asset) && !fs::exists(resolved)) return asset;
         auto found = destinations.find(fs::weakly_canonical(resolved).string());
         if (found == destinations.end()) throw std::runtime_error("Unresolved package asset: " + asset);
         // Lexical paths must not follow live asset symlinks back out of the mod.
@@ -1118,6 +1319,10 @@ Json Document::dispatch(const Json& request) {
   else if (op == "create") create(required(request, "capture"), required(request, "path"));
   else if (op == "add_capture") select_capture(required(request, "path"), true);
   else if (op == "select_capture") select_capture(required(request, "path"), false);
+  else if (op == "set_capture_directory") set_capture_directory(required(request, "path"));
+  else if (op == "create_sublayer") create_sublayer(required(request, "parent"), required(request, "path"));
+  else if (op == "add_sublayer") add_sublayer(required(request, "parent"), required(request, "path"));
+  else if (op == "remove_sublayer") remove_sublayer(required(request, "layer"));
   else if (op == "save") save();
   else if (op == "package") package(required(request, "path"));
   else if (op == "game_link_status" || op == "game_link" || op == "game_sync" || op == "game_unlink") return game_link(request);

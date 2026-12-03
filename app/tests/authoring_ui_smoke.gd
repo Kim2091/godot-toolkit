@@ -122,7 +122,7 @@ func run() -> void:
 		for x in range(32):
 			checker.set_pixel(x, y, Color("ed573c") if (x / 8 + y / 8) % 2 == 0 else Color("358ae6"))
 	checker.save_png(source)
-	var material := await ingest({"source": source, "material": true, "mdl_directory": app.root_directory.path_join("app/materials")})
+	var material := await ingest({"source": source, "material": true})
 	var mesh := await ingest({"source": app.root_directory.path_join("tests/fixtures/replacement.usda")})
 	if not material.has("asset") or not mesh.has("asset"):
 		quit(1); return
@@ -155,11 +155,11 @@ func run() -> void:
 			browser.cards.select(i)
 			browser._asset_selected(i, true)
 	check(app.selection == MESH and app.library_selection == material_id and inspector.controls.is_empty(), "Library selection must be read-only and retain the scene target")
-	var catalog_before := FileAccess.get_file_as_string(mesh.asset)
+	var asset_before := FileAccess.get_file_as_string(mesh.asset)
 	var mod_before := FileAccess.get_file_as_string(directory.path_join("mod.usda"))
 	var folder: String = browser.catalog.create_folder("Props")
-	check(browser.catalog.move_assets([mesh_id], folder), "Move mesh into virtual folder")
-	check(FileAccess.get_file_as_string(mesh.asset) == catalog_before and FileAccess.get_file_as_string(directory.path_join("mod.usda")) == mod_before, "Browser moves must preserve USD and library asset bytes")
+	check(DirAccess.dir_exists_absolute(directory.path_join(folder)), "Library folders are directories on disk")
+	check(FileAccess.get_file_as_string(mesh.asset) == asset_before and FileAccess.get_file_as_string(directory.path_join("mod.usda")) == mod_before, "Creating folders must not touch assets or references")
 	app._use_asset("replace_material")
 	check(not app.last_scene.materials[0].albedo_texture.is_empty(), "Replace must use the retained scene target")
 	# A fresh preview service must read the disk cache without enqueuing composition.
@@ -170,7 +170,7 @@ func run() -> void:
 	service.request(material_id)
 	check(completed == [material_id] and service.queue.is_empty(), "Persisted thumbnail cache must be reusable")
 	# Rewrite a DDS dependency at the same path; high-resolution stamps detect it.
-	var dds: String = material.asset.get_base_dir().path_join("albedo.dds")
+	var dds: String = material.asset.get_basename() + "_albedo.dds"
 	var texture := Image.create(32, 32, false, Image.FORMAT_RGBA8); texture.fill(Color.GREEN)
 	texture.generate_mipmaps(); texture.compress(Image.COMPRESS_BPTC); texture.save_dds(dds)
 	check(service._cached(material_id).is_empty(), "Changed texture must invalidate thumbnail cache")
@@ -186,7 +186,7 @@ func run() -> void:
 	service.open_project(other); service.request(mesh_id)
 	await wait_previews(service)
 	check(completed == [mesh_id], "Project change must discard stale preview completion")
-	var broken_id := "assets/empty/asset.usda"
+	var broken_id := "assets/empty.usda"
 	write(other.path_join(broken_id), "#usda 1.0\n(defaultPrim = \"Empty\")\ndef Xform \"Empty\" {}\n")
 	var errors := []
 	service.failed.connect(func(id: String, _message: String): errors.append(id))

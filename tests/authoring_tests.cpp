@@ -51,6 +51,50 @@ int main() {
     check(std::abs(doc.scene()["materials"][0]["metallic"].get<float>() - 0.8f) < 0.001, "Omitted shader inputs must be authorable");
     set(material, "inputs:wrap_mode_u", 2);
     check(doc.scene()["materials"][0]["wrap_mode_u"] == 2, "Material selection must target its shader, including uint attributes");
+    // Remix Plus inputs: two-component texture transforms and the clear coat.
+    set(shader, "inputs:texture_scale", Json::array({2.0, 0.5}));
+    check(field(doc, shader, "inputs:texture_scale")["value"] == Json::array({2.0, 0.5}), "Texture scale authors as two values");
+    {
+      bool rejected = false;
+      try { set(shader, "inputs:texture_scale", Json::array({1.0, 1.0, 1.0})); } catch (const std::exception&) { rejected = true; }
+      check(rejected, "A two-value input rejects three");
+    }
+    set(shader, "inputs:clear_coat_weight", 0.75);
+    check(std::abs(field(doc, shader, "inputs:clear_coat_weight")["value"].get<float>() - 0.75f) < 0.001, "Clear coat weight is authorable");
+    check(field(doc, shader, "inputs:anisotropy")["property"] == "inputs:anisotropy", "Anisotropy authors the runtime's input name");
+    // Captured lights keep their brightness in their colour: a light colour is HDR,
+    // and a material colour is still 0..1.
+    {
+      const auto hdr = doc.dispatch({{"op", "add_light"}, {"type", "SphereLight"}})["selection"].get<std::string>();
+      set(hdr, "inputs:color", Json::array({58.8, 27.0, 14.7}));
+      check(std::abs(field(doc, hdr, "inputs:color")["value"][0].get<float>() - 58.8f) < 1e-3f, "A light colour above one is authored");
+      bool rejected = false;
+      try { set(shader, "inputs:diffuse_color_constant", Json::array({2.0, 0.5, 0.5})); } catch (const std::exception&) { rejected = true; }
+      check(rejected, "A material colour above one is refused");
+    }
+    // Sprite sheets, displacement and Remix Plus inputs reach the material the viewport submits.
+    set(shader, "inputs:sprite_sheet_rows", 4);
+    set(shader, "inputs:sprite_sheet_cols", 2);
+    set(shader, "inputs:sprite_sheet_fps", 12);
+    set(shader, "inputs:displace_out", 0.1);
+    {
+      const auto submitted = doc.scene()["materials"][0];
+      check(submitted["sprite_sheet"]["rows"] == 4 && submitted["sprite_sheet"]["columns"] == 2 && submitted["sprite_sheet"]["fps"] == 12,
+            "The sprite sheet reaches the viewport");
+      check(std::abs(submitted["displace_out"].get<float>() - 0.1f) < 1e-6f, "Displacement reaches the viewport");
+      check(submitted["remix_plus"]["texture_transform"]["scale"] == Json::array({2.0, 0.5}) &&
+              std::abs(submitted["remix_plus"]["clear_coat"]["weight"].get<float>() - 0.75f) < 1e-6f,
+            "Remix Plus's texture transform and clear coat reach the viewport");
+    }
+    // OpenRemix's extensions as openremix:* attributes reach the material JSON the viewport submits.
+    set(shader, "openremix:metal:color", Json::array({0.9, 0.8, 0.5}));
+    set(shader, "openremix:remap:roughness:channel", 3);
+    set(shader, "openremix:directSpecular", false);
+    {
+      const auto extensions = doc.scene()["materials"][0]["extensions"];
+      check(extensions["metal_color"].size() == 3 && extensions["remap"]["roughness"]["channel"] == 3 && extensions["direct_specular"] == false,
+            "OpenRemix extensions are composed for the viewport");
+    }
     check(!doc.scene()["materials"][0].contains("iridescence"), "No thin film until enabled");
     check(field(doc, shader, "openremix:iridescence:filmIor")["enabled_by"] == "inputs:enable_thin_film", "Iridescence controls follow the thin-film switch");
     set(shader, "inputs:enable_thin_film", true);

@@ -49,13 +49,16 @@ func run() -> void:
 	app = load("res://main.tscn").instantiate()
 	app.sessions = Sessions.new(directory.path_join("recent.json"))
 	root.add_child(app)
-	check(app.add_capture_button.disabled and app.capture_picker.disabled, "Capture controls need an open project")
+	check(app.capture_folder_button.disabled and app.capture_list.item_count == 0, "Capture controls need an open project")
 	app.renderer.response_received.connect(func(response: Dictionary):
 		check(response.get("ok", false), "Renderer error: " + str(response.get("error", ""))))
 	app._command({"op": "create", "capture": a, "path": project})
 	await presented()
 	var worker: int = app.renderer.process.pid
-	check(app.capture_picker.item_count == 1 and not app.add_capture_button.disabled, "Initial capture must be listed")
+	# b.usda shares the capture's folder: it is listed without being added.
+	check(app.capture_list.item_count == 2 and not app.capture_folder_button.disabled, "The capture folder's captures must be listed")
+	check(app.capture_list.get_item_metadata(0).attached and not app.capture_list.get_item_metadata(1).attached, "Only the project's capture is attached at first")
+	check(app.capture_folder_label.tooltip_text == directory, "The capture folder defaults to the first capture's folder")
 	app.viewport.center = Vector3(1, 2, 3); app.viewport.yaw = 0.25
 	app.viewport._camera_updated()
 	var camera_a: Dictionary = app.viewport.view_state()
@@ -64,17 +67,9 @@ func run() -> void:
 	await settle()
 	var spin: SpinBox = app.inspector.controls["/RootNode/Looks/mat_0123456789ABCDEF/Shader|inputs:metallic_constant"].widget
 	spin.get_line_edit().grab_focus(); spin.get_line_edit().text = "0.23"
-	app.add_capture_button.pressed.emit()
+	app.capture_list.select(1); app.capture_list.item_selected.emit(1)
 	await settle()
-	var dialog: FileDialog
-	for child in app.get_children():
-		if child is FileDialog: dialog = child
-	check(dialog != null and dialog.title == "Add capture to project", "Add capture must offer a capture file picker")
-	if dialog == null:
-		quit(1); return
-	dialog.file_selected.emit(b)
-	await settle()
-	check(app.capture_picker.item_count == 2 and app.capture_picker.selected == 1, "Added capture must become active")
+	check(app.capture_list.item_count == 2 and app.capture_list.is_selected(1) and app.capture_list.get_item_metadata(1).attached, "Selecting a listed capture must attach and activate it")
 	check(app.viewport.view_state().up_axis == "Z" and app.viewport.view_state() != camera_a, "An unseen capture needs its own framed camera")
 	check(is_equal_approx(app.last_scene.materials[0].metallic, 0.23), "Capture switching must commit pending inspector edits and retain shared replacements")
 	check(app.assets.project_directory == project.get_base_dir(), "Asset library must remain shared")
@@ -84,19 +79,27 @@ func run() -> void:
 	app.viewport._camera_updated()
 	var camera_b: Dictionary = app.viewport.view_state()
 	var active_b: String = app.state.active_capture
-	app.capture_picker.select(0); app.capture_picker.item_selected.emit(0)
+	app.capture_list.select(0); app.capture_list.item_selected.emit(0)
 	await settle()
 	check(app.state.active_capture == active_a and same_camera(camera_a), "Capture picker must restore the first camera")
 	check(app.selection.is_empty(), "Switching captures must clear stale selection")
 	app._command({"op": "undo"})
-	check(app.state.active_capture == active_b and same_camera(camera_b) and app.capture_picker.selected == 1, "Undo must restore capture, picker, and camera")
+	check(app.state.active_capture == active_b and same_camera(camera_b) and app.capture_list.is_selected(1), "Undo must restore capture, list, and camera")
 	app._command({"op": "redo"})
 	check(app.state.active_capture == active_a and same_camera(camera_a), "Redo must restore the selected capture's camera")
 	var revision: int = app.state.revision
 	await app._change_capture(directory.path_join("missing.usda"), true)
-	check(app.state.revision == revision and app.capture_picker.selected == 0 and same_camera(camera_a), "Failed loads must preserve capture and camera")
+	check(app.state.revision == revision and app.capture_list.is_selected(0) and same_camera(camera_a), "Failed loads must preserve capture and camera")
 	await app._change_capture(b, true)
-	check(app.capture_picker.item_count == 2 and same_camera(camera_b), "Re-adding a capture must select it without duplication")
+	check(app.capture_list.item_count == 2 and same_camera(camera_b), "Re-adding a capture must select it without duplication")
+	app.capture_folder_button.pressed.emit()
+	await settle()
+	var dialog: FileDialog
+	for child in app.get_children():
+		if child is FileDialog: dialog = child
+	check(dialog != null and dialog.file_mode == FileDialog.FILE_MODE_OPEN_DIR and dialog.title == "Choose capture folder", "Capture folder must offer a folder picker")
+	if dialog != null:
+		dialog.canceled.emit(); dialog.queue_free()
 	await presented()
 	app._command({"op": "save"})
 	while app.preview_jobs > 0: await process_frame
@@ -109,7 +112,7 @@ func run() -> void:
 	root.add_child(app)
 	app.render_toggle.button_pressed = false
 	app._open_project(project)
-	check(app.capture_picker.item_count == 2 and app.state.active_capture == active_b, "Restart must retain attached captures and the saved active capture")
+	check(app.capture_list.item_count == 2 and app.state.active_capture == active_b, "Restart must retain attached captures and the saved active capture")
 	check(same_camera(camera_b), "Restart must restore the active capture's camera")
 	await app._change_capture(active_a)
 	check(same_camera(camera_a), "Other capture cameras must survive restart")

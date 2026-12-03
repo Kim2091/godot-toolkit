@@ -109,14 +109,15 @@ func show_selection(details: Dictionary) -> void:
 			choose.select(types.find(authoring.light_type)); row.add_child(choose)
 			choose.item_selected.connect(func(index: int): command_requested.emit({"op": "set_light_type", "path": details.path, "type": types[index]}))
 		if not slots.is_empty():
-			_label("Bound material", self)
+			var material_row := _inline_row("Bound material", self)
 			var choose := OptionButton.new(); choose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			choose.fit_to_longest_item = false; choose.clip_text = true
 			for slot in slots:
 				choose.add_item(slot.slot + " · " + slot.name)
 				if slot.path == selected_material:
 					choose.select(choose.item_count - 1)
 			choose.item_selected.connect(func(index: int): selected_material = slots[index].path; show_selection(details))
-			add_child(choose)
+			material_row.add_child(choose)
 		if authoring.kind == "material" or not material_details.is_empty():
 			_label("Material changes affect every mesh using this material.", self).add_theme_font_size_override("font_size", 12)
 			var material_authoring: Dictionary = authoring if material_details.is_empty() else material_details.authoring
@@ -159,15 +160,29 @@ func set_parent_picking(active: bool) -> void:
 	if is_instance_valid(parent_button):
 		parent_button.text = "Cancel parent picking" if active else "Pick parent in viewport"
 
-func _vector(path: String, property: String, value: Array, parent: Node) -> void:
-	_label(property.capitalize() + (" (degrees)" if property == "rotation" else ""), parent)
+# One line per property: its label beside its value, keeping the panel short.
+func _inline_row(text: String, parent: Node, tooltip := "") -> HBoxContainer:
 	var row := HBoxContainer.new(); parent.add_child(row)
+	var label := _label(text, row)
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	label.clip_text = true; label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# A fixed label column keeps every value aligned; long names end in "…" with the full name as a tooltip.
+	label.custom_minimum_size.x = 150
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	label.tooltip_text = text + ("\n" + tooltip if not tooltip.is_empty() else "")
+	var value := HBoxContainer.new()
+	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(value)
+	return value
+
+func _vector(path: String, property: String, value: Array, parent: Node) -> void:
+	var row := _inline_row(property.capitalize() + (" (°)" if property == "rotation" else ""), parent)
 	var id := path + "|" + property
 	var spins: Array[SpinBox] = []
 	for i in range(3):
 		var spin := SpinBox.new(); spin.allow_greater = true; spin.allow_lesser = true
 		spin.step = 0.01; spin.value = value[i]; spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		spin.custom_minimum_size.x = 60; spin.tooltip_text = ["X", "Y", "Z"][i]
+		spin.custom_minimum_size.x = 40; spin.tooltip_text = ["X", "Y", "Z"][i]
 		row.add_child(spin); spins.append(spin)
 		_wire_spin(spin, id)
 	controls[id] = {"fields": spins, "request": {"op": "transform", "path": path}, "property": property}
@@ -215,10 +230,9 @@ func _commit_spin(id: String) -> void:
 
 func _field(field: Dictionary, parent: Node) -> void:
 	var id: String = field.path + "|" + field.property
-	var header := HBoxContainer.new(); parent.add_child(header)
-	_label(field.label, header).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var value_box := _inline_row(field.label, parent, field.get("tooltip", ""))
 	var reset := Button.new(); reset.text = "↺"; reset.tooltip_text = "Reset override in the active authoring layer"
-	header.add_child(reset)
+	value_box.get_parent().add_child(reset)
 	reset.pressed.connect(func(): command_requested.emit({"op": "reset_authoring_property", "path": field.path, "property": field.property}))
 	var command := {"op": "set_authoring_property", "path": field.path, "property": field.property, "label": field.label}
 	var commit := func(value: Variant):
@@ -231,7 +245,7 @@ func _field(field: Dictionary, parent: Node) -> void:
 		"bool":
 			var toggle := CheckButton.new(); toggle.toggled.connect(commit); widget = toggle
 		"choice":
-			var choose := OptionButton.new()
+			var choose := OptionButton.new(); choose.fit_to_longest_item = false; choose.clip_text = true
 			for label in field.labels:
 				choose.add_item(label)
 			choose.item_selected.connect(func(index: int): commit.call(field.choices[index])); widget = choose
@@ -240,7 +254,7 @@ func _field(field: Dictionary, parent: Node) -> void:
 			color.popup_closed.connect(func(): commit.call([color.color.r, color.color.g, color.color.b])); widget = color
 		"texture", "file":
 			var texture: bool = field.control == "texture"
-			var row := HBoxContainer.new(); parent.add_child(row)
+			var row := value_box
 			var text := LineEdit.new(); text.placeholder_text = "No texture" if texture else "No file"; text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			text.text_submitted.connect(func(value: String): commit.call(value)); row.add_child(text)
 			text.focus_exited.connect(func():
@@ -251,12 +265,12 @@ func _field(field: Dictionary, parent: Node) -> void:
 			clear.pressed.connect(func(): commit.call("")); row.add_child(clear)
 			widget = text
 		"vector":
-			var row := HBoxContainer.new(); parent.add_child(row)
+			var row := value_box
 			var spins: Array[SpinBox] = []
-			for i in range(3):
+			for i in range(field.value.size()):
 				var spin := SpinBox.new(); spin.min_value = field.min; spin.max_value = field.max
 				spin.step = 0.01; spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				spin.custom_minimum_size.x = 60; spin.tooltip_text = field.get("axes", ["X", "Y", "Z"])[i]
+				spin.custom_minimum_size.x = 40; spin.tooltip_text = field.get("axes", ["X", "Y", "Z"])[i]
 				row.add_child(spin); spins.append(spin)
 				_wire_spin(spin, id)
 			row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -268,7 +282,7 @@ func _field(field: Dictionary, parent: Node) -> void:
 			number.step = 1.0 if field.type in ["int", "uint"] else 0.01
 			_wire_spin(number, id); widget = number
 	if widget.get_parent() == null:
-		parent.add_child(widget)
+		value_box.add_child(widget)
 	widget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if field.has("tooltip"): widget.tooltip_text = field.tooltip
 	if field.property == "inputs:radius":
@@ -282,10 +296,19 @@ func _update_field(field: Dictionary, field_values: Dictionary) -> void:
 	values[id] = field.value
 	var widget: Control = controls[id].widget
 	controls[id].reset.disabled = not field.get("overridden", false) or not field.get("editable", true)
+	# Set in a stronger layer (mod.usda above one of its sublayers): edits here are outvoted.
+	var label: Label = controls[id].reset.get_parent().get_child(0)
+	var stronger: String = field.get("stronger_layer", "")
+	if stronger.is_empty():
+		label.remove_theme_color_override("font_color")
+		label.tooltip_text = field.label + ("\n" + field.tooltip if field.has("tooltip") else "")
+	else:
+		label.add_theme_color_override("font_color", Color("e8a45c"))
+		label.tooltip_text = "%s is set in %s, a stronger layer than the authoring layer, so edits here don't show. Select %s to edit it, or reset it there." % [field.label, stronger, stronger]
 	var enabled: bool = field.get("editable", true) and (not field.has("enabled_by") or bool(field_values.get(field.path + "|" + field.enabled_by, false)))
 	enabled = enabled and (not field.has("disabled_by") or not bool(field_values.get(field.path + "|" + field.disabled_by, false)))
 	if controls[id].has("fields"):
-		for i in range(3):
+		for i in range(controls[id].fields.size()):
 			var spin: SpinBox = controls[id].fields[i]
 			spin.editable = enabled
 			if not spin.get_line_edit().has_focus():
@@ -335,10 +358,8 @@ func show_asset(id: String, details: Dictionary) -> void:
 	_label("Select a scene object to author changes. Add or replace uses the last selected scene object.", self)
 	if not details.get("available", true):
 		_label("This asset's files are missing.", self)
-	var metadata_path: String = String(details.asset).get_base_dir().path_join("ingestion.json")
-	if FileAccess.file_exists(metadata_path):
-		var metadata = JSON.parse_string(FileAccess.get_file_as_string(metadata_path))
-		if metadata is Dictionary:
-			_label("Source: " + str(metadata.get("source", "Unknown")), self).add_theme_font_size_override("font_size", 12)
-			for warning in metadata.get("warnings", []):
-				_label(str(warning), self)
+	var metadata: Dictionary = details.get("ingestion", {})
+	if not metadata.is_empty():
+		_label("Source: " + str(metadata.get("source", "Unknown")), self).add_theme_font_size_override("font_size", 12)
+		for warning in metadata.get("warnings", []):
+			_label(str(warning), self)

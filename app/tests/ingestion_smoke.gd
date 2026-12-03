@@ -55,7 +55,7 @@ func _run() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--fbx="): fbx_sources.append(argument.trim_prefix("--fbx="))
 	for fbx_source in fbx_sources:
-		var fbx := await ingest({"source": fbx_source, "mdl_directory": root_path.path_join("app/materials")})
+		var fbx := await ingest({"source": fbx_source})
 		if not fbx.has("asset"): continue
 		request({"op": "add_mesh", "asset": fbx.asset})
 		var fbx_scene := request({"op": "scene"})
@@ -74,24 +74,25 @@ func _run() -> void:
 		var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
 		image.fill(colors[name])
 		image.save_png(source.path_join(name + ".png"))
-	var material := await ingest({"source": source.path_join("albedo.png"), "material": true, "mdl_directory": root_path.path_join("app/materials")})
+	var material := await ingest({"source": source.path_join("albedo.png"), "material": true})
 	check(material.has("asset"), "Material ingestion failed")
 	if material.has("asset"):
 		var copied := await ingest({"source": material.asset, "name": "material_copy"})
 		check(copied.has("asset"), "USD material re-ingestion failed")
-		check(FileAccess.file_exists(directory.path_join("assets/material_copy/materials_0/AperturePBR_Normal.mdl")), "USD ingestion must retain MDL sibling modules")
-	var diffuse := load_dds(directory.path_join("assets/albedo/albedo.dds"))
+		check(FileAccess.get_file_as_string(copied.get("asset", "")).contains("@AperturePBR_Opacity.mdl@"), "USD ingestion must keep AperturePBR referenced by module name")
+		check(DirAccess.get_directories_at(directory.path_join("assets")).is_empty(), "Ingestion must not create folders")
+	var diffuse := load_dds(directory.path_join("assets/albedo_albedo.dds"))
 	check(diffuse != null and diffuse.is_compressed() and diffuse.has_mipmaps() and diffuse.get_format() == Image.FORMAT_BPTC_RGBA, "Color image must become mipmapped BC7 DDS")
 	var hdr := Image.create(16, 16, false, Image.FORMAT_RGBAF)
 	hdr.fill(Color(4, 2, 1, 1))
 	check(hdr.save_exr(source.path_join("emission.exr")) == OK, "Could not write HDR fixture")
-	await ingest({"source": source.path_join("emission.exr"), "material": true, "texture_role": "emissive", "mdl_directory": root_path.path_join("app/materials")})
-	var emission := load_dds(directory.path_join("assets/emission/emissive.dds"))
+	await ingest({"source": source.path_join("emission.exr"), "material": true, "texture_role": "emissive"})
+	var emission := load_dds(directory.path_join("assets/emission_emissive.dds"))
 	check(emission != null and emission.has_mipmaps() and emission.get_format() == Image.FORMAT_BPTC_RGBFU, "HDR image must become mipmapped BC6H DDS")
-	request({"op": "replace_material", "path": "/RootNode/instances/inst_0123456789ABCDEF_0/mesh", "asset": directory.path_join("assets/emission/asset.usda")})
+	request({"op": "replace_material", "path": "/RootNode/instances/inst_0123456789ABCDEF_0/mesh", "asset": directory.path_join("assets/emission.usda")})
 	var emissive_scene := request({"op": "scene"})
 	check(emissive_scene.materials[0].emissive_intensity > 0, "Ingested emissive material must enable emission in USD")
-	var glass := await ingest({"source": source.path_join("albedo.png"), "name": "glass", "material": true, "properties": {"kind": "translucent", "ior": 1.45}, "mdl_directory": root_path.path_join("app/materials")})
+	var glass := await ingest({"source": source.path_join("albedo.png"), "name": "glass", "material": true, "properties": {"kind": "translucent", "ior": 1.45}})
 	request({"op": "replace_material", "path": "/RootNode/instances/inst_0123456789ABCDEF_0/mesh", "asset": glass.asset})
 	var glass_scene := request({"op": "scene"})
 	check(glass_scene.materials[0].kind == "translucent" and absf(glass_scene.materials[0].ior - 1.45) < 0.001 and not glass_scene.materials[0].albedo_texture.is_empty(), "Glass must preserve its IOR and transmittance texture")
@@ -108,10 +109,10 @@ func _run() -> void:
 	}
 	var file := FileAccess.open(source.path_join("triangle.gltf"), FileAccess.WRITE)
 	file.store_string(JSON.stringify(gltf)); file.close()
-	var mesh := await ingest({"source": source.path_join("triangle.gltf"), "mdl_directory": root_path.path_join("app/materials")})
+	var mesh := await ingest({"source": source.path_join("triangle.gltf")})
 	if mesh.has("asset"):
 		for name in ["normal", "roughness", "metallic"]:
-			var texture := load_dds(directory.path_join("assets/triangle/texture_0_" + name + "_texture.dds"))
+			var texture := load_dds(directory.path_join("assets/triangle_0_" + name + ".dds"))
 			check(texture != null and texture.is_compressed() and texture.has_mipmaps(), name + " texture conversion failed")
 			if texture == null:
 				continue
@@ -125,7 +126,7 @@ func _run() -> void:
 		gltf.materials[0].alphaMode = "BLEND"
 		file = FileAccess.open(source.path_join("blend.gltf"), FileAccess.WRITE)
 		file.store_string(JSON.stringify(gltf)); file.close()
-		var blended := await ingest({"source": source.path_join("blend.gltf"), "mdl_directory": root_path.path_join("app/materials")})
+		var blended := await ingest({"source": source.path_join("blend.gltf")})
 		if blended.has("asset"):
 			request({"op": "add_mesh", "asset": blended.asset})
 			composed = request({"op": "scene"})

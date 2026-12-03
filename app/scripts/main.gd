@@ -38,9 +38,13 @@ var selection := ""
 var tree: Tree
 var assets: Control
 var inspector: VBoxContainer
-var layer_picker: OptionButton
-var capture_picker: OptionButton
-var add_capture_button: Button
+var layer_tree: Tree
+var layer_new_button: Button
+var layer_add_button: Button
+var layer_remove_button: Button
+var capture_list: ItemList
+var capture_folder_label: Label
+var capture_folder_button: Button
 var status: Label
 var project_label: Label
 var output: RichTextLabel
@@ -54,7 +58,6 @@ var runtime_path := ""
 var runtime_dialog: FileDialog
 var root_directory := ""
 var library_selection := ""
-var import_folder := ""
 var import_project := ""
 var import_workfile := ""
 var import_queue: Array[Dictionary] = []
@@ -179,34 +182,70 @@ func _build_ui() -> void:
 	var workspace := HSplitContainer.new()
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	authoring_area.add_child(workspace)
+	# Captures, Scene and Layers, each resizable by dragging the bars between them.
+	var left_split := VSplitContainer.new()
+	left_split.custom_minimum_size.x = 210
+	workspace.add_child(left_split)
 	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 210
-	workspace.add_child(left)
+	left.custom_minimum_size.y = 90
+	left_split.add_child(left)
+	var lower_split := VSplitContainer.new()
+	lower_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_split.add_child(lower_split)
+	var scene_box := VBoxContainer.new()
+	scene_box.custom_minimum_size.y = 80
+	scene_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lower_split.add_child(scene_box)
+	var layer_box := VBoxContainer.new()
+	layer_box.custom_minimum_size.y = 90
+	lower_split.add_child(layer_box)
+	_restore_splits({"captures": left_split, "layers": lower_split})
 	var capture_tools := HBoxContainer.new()
 	left.add_child(capture_tools)
 	_label("CAPTURE", capture_tools, 12).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_capture_button = _button("Add capture", _choose_add_capture, capture_tools)
-	add_capture_button.disabled = true
-	capture_picker = OptionButton.new()
-	capture_picker.fit_to_longest_item = false
-	capture_picker.clip_text = true
-	capture_picker.disabled = true
-	capture_picker.item_selected.connect(func(index: int):
+	capture_folder_button = _button("Capture folder…", _choose_capture_folder, capture_tools)
+	capture_folder_button.tooltip_text = "Choose the folder whose captures are listed, such as a game's rtx-remix/captures."
+	capture_folder_button.disabled = true
+	capture_folder_label = _label("", left, 11)
+	capture_folder_label.clip_text = true
+	capture_folder_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	capture_folder_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	# Every capture in the folder, as the RTX Remix Toolkit lists them: select one to load it.
+	capture_list = ItemList.new()
+	capture_list.custom_minimum_size.y = 60
+	capture_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	capture_list.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	capture_list.item_selected.connect(func(index: int):
 		if not refreshing:
-			_change_capture(capture_picker.get_item_metadata(index)))
-	left.add_child(capture_picker)
-	_label("SCENE", left)
+			var entry: Dictionary = capture_list.get_item_metadata(index)
+			_change_capture(entry.id, not entry.get("attached", true)))
+	left.add_child(capture_list)
+	_label("SCENE", scene_box)
 	tree = Tree.new()
 	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tree.hide_root = true
 	tree.item_selected.connect(_tree_selected)
-	left.add_child(tree)
-	_label("AUTHORING LAYER", left, 12)
-	layer_picker = OptionButton.new()
-	left.add_child(layer_picker)
-	layer_picker.item_selected.connect(func(index: int):
-		if not refreshing:
-			_command({"op": "select_layer", "layer": layer_picker.get_item_metadata(index)}))
+	scene_box.add_child(tree)
+	# The mod layers, as the RTX Remix Toolkit's layer panel shows them: mod.usda and
+	# the sublayers it composes. The selected layer takes edits (the authoring layer).
+	var layer_tools := HBoxContainer.new()
+	layer_box.add_child(layer_tools)
+	_label("LAYERS", layer_tools, 12).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layer_new_button = _button("New", _new_layer, layer_tools)
+	layer_new_button.tooltip_text = "Create a .usda layer under the selected layer"
+	layer_add_button = _button("Add…", _add_layer, layer_tools)
+	layer_add_button.tooltip_text = "Add an existing .usda file under the selected layer"
+	layer_remove_button = _button("Remove", _remove_layer, layer_tools)
+	layer_remove_button.tooltip_text = "Remove the selected layer from the project. The file is kept."
+	for button in [layer_new_button, layer_add_button, layer_remove_button]: button.disabled = true
+	layer_tree = Tree.new()
+	layer_tree.hide_root = true
+	layer_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layer_tree.custom_minimum_size.y = 50
+	layer_tree.item_selected.connect(func():
+		if not refreshing and layer_tree.get_selected() != null:
+			_command({"op": "select_layer", "layer": layer_tree.get_selected().get_metadata(0)}))
+	layer_box.add_child(layer_tree)
 	var center_right := HSplitContainer.new()
 	center_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	workspace.add_child(center_right)
@@ -231,6 +270,8 @@ func _build_ui() -> void:
 		_sync_renderer())
 	view_tools.add_child(render_toggle)
 	_button("Render settings", _show_render_settings, view_tools)
+	var game_camera := _button("Game camera", _view_from_capture_camera, view_tools)
+	game_camera.tooltip_text = "Look through the camera the game had when this capture was taken."
 	camera_mode = OptionButton.new()
 	camera_mode.add_item("Drone", LayoutView.CameraMode.DRONE)
 	camera_mode.add_item("Orbit", LayoutView.CameraMode.ORBIT)
@@ -335,6 +376,16 @@ func _request(data: Dictionary) -> Dictionary:
 		return {}
 	return result
 
+# An edit in a sublayer under a stronger layer that already sets the value is
+# outvoted: say where it is set, rather than let it look as if nothing happened.
+func _note_outvoted_edit(data: Dictionary) -> void:
+	var details := _request({"op": "inspect", "path": data.path})
+	for field in details.get("authoring", {}).get("fields", []):
+		if field.property == data.property and not String(field.get("stronger_layer", "")).is_empty():
+			_log("%s was written to %s, but %s also sets it and is stronger, so the edit doesn't show. Select %s in Layers to change it." % [
+				field.label, String(_selected_layer().get("name", "the authoring layer")), field.stronger_layer, field.stronger_layer])
+			return
+
 func _command(data: Dictionary) -> void:
 	viewport.cancel_parent_pick()
 	if data.op == "open" and not FileAccess.file_exists(data.path):
@@ -375,6 +426,8 @@ func _command(data: Dictionary) -> void:
 			viewport.set_mouse_capture(false); viewport.rendered_texture = null
 		state = result.document
 		_refresh(state.get("revision", -1) != previous_revision, result.get("scene_update") == "lights")
+		if data.op == "set_authoring_property":
+			_note_outvoted_edit(data)
 		if capture_changed:
 			_sync_renderer()
 	if data.op in ["open", "create"]:
@@ -412,14 +465,7 @@ func _refresh(scene_changed := true, lights_only := false) -> void:
 	# Inactive USD prims can still resolve by path, but are absent from the tree.
 	if not selection.is_empty() and not entries.has(selection):
 		selection = ""; library_selection = ""
-	layer_picker.clear()
-	for layer in state.get("layers", []):
-		layer_picker.add_item(layer.name + (" (capture)" if layer.capture else ""))
-		var i := layer_picker.item_count - 1
-		layer_picker.set_item_metadata(i, layer.id)
-		layer_picker.set_item_disabled(i, not layer.editable)
-		if layer.selected:
-			layer_picker.select(i)
+	_refresh_layers()
 	refreshing = false
 	_refresh_assets()
 	if library_selection.is_empty():
@@ -457,7 +503,9 @@ func _refresh(scene_changed := true, lights_only := false) -> void:
 		if first:
 			var camera = sessions.camera_for(state.path, state.get("active_capture", ""))
 			if not viewport.restore_view_state(camera, false):
+				# A capture seen for the first time opens at the game's camera, when it has one.
 				viewport.reset_view()
+				_view_from_capture_camera()
 			camera_mode.select(viewport.camera_mode)
 		restoring_view = false
 		if renderer.is_ready:
@@ -503,9 +551,26 @@ func _begin_parent_pick(path: String) -> void:
 func _spawn_light(type: String) -> void:
 	var defaults := _request({"op": "light_defaults", "type": type})
 	if defaults.is_empty(): return
-	var pose: Transform3D = viewport.light_spawn_transform(type, defaults.properties)
 	library_selection = ""
+	# With an object selected, the light becomes its child, at its origin and rotation.
+	# A selected light does not: spawning lights in a row would chain them.
+	if not selection.is_empty() and not _is_light(selection):
+		_command({"op": "add_light", "type": type, "parent": selection})
+		return
+	var pose: Transform3D = viewport.light_spawn_transform(type, defaults.properties)
 	_command({"op": "add_light", "type": type, "world_matrix": viewport.TransformGizmo.to_array(pose)})
+
+func _view_from_capture_camera() -> bool:
+	var cameras: Array = last_scene.get("cameras", [])
+	if cameras.is_empty():
+		return false
+	camera_mode.select(camera_mode.get_item_index(LayoutView.CameraMode.DRONE))
+	return viewport.view_from_camera(cameras[0].get("transform", []))
+
+func _is_light(path: String) -> bool:
+	for prim in state.get("prims", []):
+		if prim.path == path: return String(prim.type).ends_with("Light")
+	return false
 
 func _place_selection_at_cursor() -> void:
 	if selection.is_empty() or not state.get("open", false): return
@@ -565,26 +630,109 @@ func _choose_open() -> void:
 func _open_project(path: String) -> void:
 	_command({"op": "open", "path": path})
 
-func _refresh_captures() -> void:
-	capture_picker.clear()
-	add_capture_button.disabled = not state.get("open", false)
-	for capture in state.get("captures", []):
-		capture_picker.add_item(capture.name + (" (missing)" if capture.missing else ""))
-		var index := capture_picker.item_count - 1
-		capture_picker.set_item_metadata(index, capture.id)
-		capture_picker.get_popup().set_item_tooltip(index, capture.path)
-		capture_picker.set_item_disabled(index, capture.missing)
-		if capture.active:
-			capture_picker.select(index)
-			capture_picker.tooltip_text = capture.path
-	capture_picker.disabled = capture_picker.item_count == 0
+# Where the user left the panel dividers, kept between sessions.
+const LAYOUT_PATH := "user://layout.json"
 
-func _choose_add_capture() -> void:
+func _restore_splits(splits: Dictionary) -> void:
+	var saved = JSON.parse_string(FileAccess.get_file_as_string(LAYOUT_PATH)) if FileAccess.file_exists(LAYOUT_PATH) else null
+	for key in splits:
+		var split: SplitContainer = splits[key]
+		if saved is Dictionary and saved.get(key) is float:
+			split.split_offset = int(saved[key])
+		split.drag_ended.connect(func():
+			var layout = JSON.parse_string(FileAccess.get_file_as_string(LAYOUT_PATH)) if FileAccess.file_exists(LAYOUT_PATH) else {}
+			if not layout is Dictionary: layout = {}
+			layout[key] = split.split_offset
+			var file := FileAccess.open(LAYOUT_PATH, FileAccess.WRITE)
+			if file != null: file.store_string(JSON.stringify(layout)))
+
+func _refresh_layers() -> void:
+	# Only layers that take edits are shown: the project file and captures are not.
+	layer_tree.clear()
+	var root_item := layer_tree.create_item()
+	var layers: Array = state.get("layers", []).filter(func(layer: Dictionary): return layer.editable)
+	var items := {}
+	var selected_layer: Dictionary = {}
+	# The stack lists parents before their sublayers, strongest first.
+	for layer in layers:
+		var parent: TreeItem = items.get(layer.get("parent", ""), root_item)
+		var item := layer_tree.create_item(parent)
+		item.set_text(0, layer.name)
+		item.set_metadata(0, layer.id)
+		item.set_tooltip_text(0, String(layer.get("path", layer.id)) + ("\nAuthoring layer: edits go here." if layer.selected else "\nSelect to author into this layer."))
+		items[layer.id] = item
+		if layer.selected:
+			item.select(0)
+			item.set_custom_color(0, Color("70d9c0"))
+			selected_layer = layer
+	var open: bool = state.get("open", false)
+	layer_new_button.disabled = not open or selected_layer.is_empty()
+	layer_add_button.disabled = layer_new_button.disabled
+	# A project's own mod layers belong to the workfile: only sublayers are removed here.
+	layer_remove_button.disabled = selected_layer.is_empty() or not items.has(selected_layer.get("parent", ""))
+
+func _selected_layer() -> Dictionary:
+	for layer in state.get("layers", []):
+		if layer.selected: return layer
+	return {}
+
+func _new_layer() -> void:
+	var parent := _selected_layer()
+	if parent.is_empty(): return
+	inspector._finish_editing()
+	var picker := _dialog(FileDialog.FILE_MODE_SAVE_FILE, "New layer under " + String(parent.name), ["*.usda ; USD layers"], func(path: String):
+		_command({"op": "create_sublayer", "parent": parent.id, "path": path}))
+	if picker != null: picker.current_dir = String(parent.get("path", "")).get_base_dir()
+
+func _add_layer() -> void:
+	var parent := _selected_layer()
+	if parent.is_empty(): return
+	inspector._finish_editing()
+	var picker := _dialog(FileDialog.FILE_MODE_OPEN_FILE, "Add layer under " + String(parent.name), ["*.usda,*.usd,*.usdc ; USD layers"], func(path: String):
+		_command({"op": "add_sublayer", "parent": parent.id, "path": path}))
+	if picker != null: picker.current_dir = String(parent.get("path", "")).get_base_dir()
+
+func _remove_layer() -> void:
+	var layer := _selected_layer()
+	if layer.is_empty(): return
+	inspector._finish_editing()
+	var confirm := ConfirmationDialog.new()
+	confirm.title = "Remove layer"
+	confirm.dialog_text = "Remove %s and its sublayers from the project? The files stay on disk, and Undo restores it." % layer.name
+	add_child(confirm)
+	confirm.confirmed.connect(func(): _command({"op": "remove_sublayer", "layer": layer.id}); confirm.queue_free())
+	confirm.canceled.connect(confirm.queue_free)
+	confirm.popup_centered()
+
+func _refresh_captures() -> void:
+	capture_list.clear()
+	var open: bool = state.get("open", false)
+	capture_folder_button.disabled = not open
+	var folder: String = state.get("capture_directory", "")
+	capture_folder_label.text = ("Folder: " + folder.get_file()) if not folder.is_empty() else ("No capture folder" if open else "")
+	capture_folder_label.tooltip_text = folder
+	for capture in state.get("captures", []):
+		var index := capture_list.add_item(String(capture.name).get_basename() + (" (missing)" if capture.missing else ""))
+		capture_list.set_item_metadata(index, capture)
+		var note := "" if capture.get("attached", true) else "\nNot loaded in this project yet: select it to load it."
+		capture_list.set_item_tooltip(index, capture.path + note)
+		capture_list.set_item_disabled(index, capture.missing)
+		if not capture.get("attached", true):
+			capture_list.set_item_custom_fg_color(index, Color("9aa8b5"))
+		if capture.active:
+			capture_list.select(index)
+			capture_list.ensure_current_is_visible()
+
+func _choose_capture_folder() -> void:
 	if not state.get("open", false):
 		return
 	inspector._finish_editing()
 	await get_tree().process_frame
-	_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Add capture to project", ["*.usd,*.usda,*.usdc ; Remix captures"], func(path: String): _change_capture(path, true))
+	var picker := _dialog(FileDialog.FILE_MODE_OPEN_DIR, "Choose capture folder", [], func(path: String):
+		_command({"op": "set_capture_directory", "path": path}))
+	var folder: String = state.get("capture_directory", "")
+	if picker != null and DirAccess.dir_exists_absolute(folder):
+		picker.current_dir = folder
 
 func _change_capture(path: String, add := false) -> void:
 	inspector._finish_editing()
@@ -629,9 +777,13 @@ func _choose_ingest() -> void:
 		_log("Open a project and finish any running import first.")
 		return
 	viewport.set_mouse_capture(false)
-	_dialog(FileDialog.FILE_MODE_OPEN_FILES, "Ingest models or materials", ["*.usd,*.usda,*.usdc,*.gltf,*.glb,*.fbx,*.obj,*.png,*.jpg,*.jpeg,*.tga,*.exr,*.hdr,*.dds ; Assets"], _files_dropped)
+	var folder: String = assets.current_directory()
+	_dialog(FileDialog.FILE_MODE_OPEN_FILES, "Ingest models or materials", ["*.usd,*.usda,*.usdc,*.gltf,*.glb,*.fbx,*.obj,*.png,*.jpg,*.jpeg,*.tga,*.exr,*.hdr,*.dds ; Assets"],
+		func(files: PackedStringArray): _files_dropped(files, folder))
 
-func _files_dropped(files: PackedStringArray) -> void:
+# Files dropped on the window ingest into the library folder they land on
+# (or the open one); the file picker ingests into the open folder.
+func _files_dropped(files: PackedStringArray, destination := "") -> void:
 	if not state.get("open", false) or document == null:
 		_log("Open or create a project before dropping assets to ingest.")
 		return
@@ -663,11 +815,13 @@ func _files_dropped(files: PackedStringArray) -> void:
 			notice.canceled.connect(notice.queue_free)
 			notice.popup_centered()
 		return
+	if destination.is_empty():
+		destination = assets.catalog.folder_directory(assets.drop_folder(get_viewport().get_mouse_position()))
 	viewport.set_mouse_capture(false)
 	_show_editor()
-	_import_options(accepted, skipped)
+	_import_options(accepted, skipped, destination)
 
-func _available_import_name(value: String, reserved: Array[String] = []) -> String:
+func _available_import_name(value: String, directory: String, reserved: Array[String] = []) -> String:
 	# Match USD's ASCII identifier sanitization, including UTF-8 byte replacement.
 	var stem := ""
 	for byte in value.to_utf8_buffer():
@@ -676,8 +830,7 @@ func _available_import_name(value: String, reserved: Array[String] = []) -> Stri
 	if stem.is_empty(): stem = "asset"
 	var name := stem
 	var index := 2
-	var directory := String(state.path).get_base_dir().path_join("assets")
-	while name in reserved or FileAccess.file_exists(directory.path_join(name)) or DirAccess.dir_exists_absolute(directory.path_join(name)):
+	while name in reserved or FileAccess.file_exists(directory.path_join(name + ".usda")) or DirAccess.dir_exists_absolute(directory.path_join("." + name + ".ingesting")):
 		name = stem + "_" + str(index)
 		index += 1
 	return name
@@ -712,9 +865,10 @@ func _start_next_import() -> void:
 			return
 		_log(response.get("error", "Could not start ingestion"))
 
-func _import_options(paths: PackedStringArray, skipped := PackedStringArray()) -> void:
+func _import_options(paths: PackedStringArray, skipped := PackedStringArray(), destination := "") -> void:
 	var project := String(state.path)
-	var folder: String = assets.current_folder
+	if destination.is_empty():
+		destination = assets.current_directory()
 	var has_models := false
 	var has_images := false
 	for path in paths:
@@ -726,10 +880,27 @@ func _import_options(paths: PackedStringArray, skipped := PackedStringArray()) -
 	dialog.ok_button_text = "Ingest"
 	var fields := VBoxContainer.new()
 	dialog.add_child(fields)
-	_label("Destination: " + assets.catalog.folder_path(folder), fields)
-	if not skipped.is_empty(): _label("Skipped %d unsupported or missing item(s)." % skipped.size(), fields)
+	_label("Ingest into folder", fields)
+	var destination_row := HBoxContainer.new(); fields.add_child(destination_row)
+	var destination_field := LineEdit.new()
+	destination_field.text = destination; destination_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	destination_field.tooltip_text = "The asset and its textures are written directly into this folder."
+	destination_row.add_child(destination_field)
 	var asset_name := LineEdit.new()
-	asset_name.text = _available_import_name(paths[0].get_file().get_basename())
+	var browse := Button.new(); browse.text = "Browse…"
+	browse.pressed.connect(func():
+		var picker := FileDialog.new(); picker.access = FileDialog.ACCESS_FILESYSTEM
+		picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR; picker.title = "Ingest into folder"
+		picker.current_dir = destination_field.text if DirAccess.dir_exists_absolute(destination_field.text) else project.get_base_dir()
+		picker.dir_selected.connect(func(path: String):
+			destination_field.text = path
+			if paths.size() == 1: asset_name.text = _available_import_name(asset_name.text, path)
+			picker.queue_free())
+		picker.canceled.connect(picker.queue_free)
+		dialog.add_child(picker); picker.popup_centered_ratio(0.6))
+	destination_row.add_child(browse)
+	if not skipped.is_empty(): _label("Skipped %d unsupported or missing item(s)." % skipped.size(), fields)
+	asset_name.text = _available_import_name(paths[0].get_file().get_basename(), destination)
 	if paths.size() == 1:
 		_label("Asset name", fields)
 		fields.add_child(asset_name)
@@ -759,18 +930,20 @@ func _import_options(paths: PackedStringArray, skipped := PackedStringArray()) -
 	fields.add_child(normal)
 	dialog.confirmed.connect(func():
 		if state.get("path", "") != project: return
+		var folder := destination_field.text.strip_edges().simplify_path()
+		if folder.is_empty(): folder = destination
+		if folder.is_relative_path(): folder = project.get_base_dir().path_join(folder)
 		var names: Array[String] = []
 		for path in paths:
 			var is_material := path.get_extension().to_lower() in IMAGE_EXTENSIONS
-			var name := _available_import_name(asset_name.text if paths.size() == 1 else path.get_file().get_basename(), names)
+			var name := _available_import_name(asset_name.text if paths.size() == 1 else path.get_file().get_basename(), folder, names)
 			names.append(name)
-			var request := {"source": path, "name": name, "scale": scale_field.value, "material": is_material,
-				"normal_encoding": "normal_ogl" if normal.selected == 0 else "normal_dx", "mdl_directory": root_directory.path_join("app/materials")}
+			var request := {"source": path, "name": name, "scale": scale_field.value, "material": is_material, "destination": folder,
+				"normal_encoding": "normal_ogl" if normal.selected == 0 else "normal_dx"}
 			if is_material:
 				request["texture_role"] = ["albedo", "normal", "roughness", "metallic", "emissive"][texture_role.selected]
 				request["properties"] = {"kind": "translucent" if material_kind.selected == 2 else "opaque", "alpha_test": 6 if material_kind.selected == 1 else 7}
 			import_queue.append(request)
-		import_folder = folder
 		import_workfile = project
 		import_project = project.get_base_dir()
 		import_total = import_queue.size()
@@ -786,7 +959,7 @@ func _import_options(paths: PackedStringArray, skipped := PackedStringArray()) -
 		dialog.add_child(material_kind); material_kind.hide()
 		dialog.add_child(texture_role); texture_role.hide()
 	add_child(dialog)
-	dialog.popup_centered(Vector2i(420, 340))
+	dialog.popup_centered(Vector2i(520, 360))
 
 func _refresh_assets() -> void:
 	if not state.get("open", false):
@@ -816,7 +989,10 @@ func _use_asset(op: String) -> void:
 		target = inspector.selected_material
 	library_selection = ""
 	var command := {"op": op, "asset": assets.catalog.absolute_path(id)}
-	if op == "add_mesh":
+	if op == "add_mesh" and not target.is_empty():
+		# With an object selected, the mesh becomes its child, at its origin and rotation.
+		command["parent"] = target
+	elif op == "add_mesh":
 		command["translation"] = viewport._array(viewport.center)
 	else:
 		command["path"] = target
@@ -873,7 +1049,12 @@ func _launch_renderer(library: String) -> void:
 		return
 	var worker := OS.get_environment("REMIX_RENDERER_WORKER")
 	if worker.is_empty():
-		worker = root_directory.path_join("build/remix-renderer" + (".exe" if OS.get_name() == "Windows" else ""))
+		var suffix := ".exe" if OS.get_name() == "Windows" else ""
+		worker = root_directory.path_join("build/remix-renderer" + suffix)
+		# Remix Plus gets its own worker, built against its API (CMake REMIX_PLUS_INCLUDE_DIR).
+		var plus := root_directory.path_join("build/remix-renderer-plus" + suffix)
+		if render_settings.renderer == "remix" and FileAccess.file_exists(plus):
+			worker = plus
 	renderer.start_worker(worker, library, render_settings.values, render_settings.renderer)
 	if is_instance_valid(render_settings_dialog): render_settings_dialog.set_capabilities({})
 
@@ -933,16 +1114,9 @@ func _process(_delta: float) -> void:
 				_log("Asset ingested: " + result.result.asset)
 				for warning in result.result.get("warnings", []):
 					_log(warning)
+				# The file is already where it belongs; a job finishing after a project switch needs nothing more.
 				if assets.project_directory == import_project:
-					assets.register_ingestion(result.result.asset, import_folder)
-				else:
-					# An already-completed job may finish after switching projects.
-					# Preserve its destination folder in the original catalog.
-					var catalog := AssetBrowser.Catalog.new()
-					catalog.error.connect(_log)
-					catalog.open_project(import_project)
-					var id: String = String(result.result.asset).trim_prefix(import_project.trim_suffix("/") + "/")
-					catalog.move_assets([id], import_folder if catalog.folders.has(import_folder) else "")
+					assets.register_ingestion(result.result.asset)
 			else:
 				_log(result.get("error", "Ingestion failed"))
 			_start_next_import()

@@ -99,7 +99,14 @@ void deleted_replacement(const fs::path& directory) {
   const auto replacement = command(doc, {{"op", "replace_mesh"}, {"path", instance + "/mesh"},
     {"asset", (fs::path(FIXTURE_DIR) / "replacement.usda").string()}});
   const auto layer = doc.stage()->GetEditTarget().GetLayer();
-  doc.dispatch({{"op", "select_layer"}, {"layer", doc.stage()->GetRootLayer()->GetIdentifier()}});
+  // A second mod layer: the project file itself can no longer be the authoring layer.
+  auto other = SdfLayer::CreateNew((directory / "other.usda").string());
+  other->SetCustomLayerData({{"lightspeed_layer_type", VtValue(std::string("replacement"))}});
+  other->Save();
+  auto sublayers = doc.stage()->GetRootLayer()->GetSubLayerPaths();
+  sublayers.insert(sublayers.begin(), "./other.usda");
+  doc.stage()->GetRootLayer()->SetSubLayerPaths(std::vector<std::string>(sublayers.begin(), sublayers.end()));
+  doc.dispatch({{"op", "select_layer"}, {"layer", other->GetIdentifier()}});
   check(!doc.inspect(replacement).contains("mesh_replacement"), "A different active layer must not offer to erase this replacement");
   const auto before = editor::layer_text(layer);
   bool rejected = false;

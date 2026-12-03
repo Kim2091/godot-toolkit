@@ -335,6 +335,29 @@ func restore_view_state(data: Variant, notify := true) -> bool:
 		queue_redraw()
 	return true
 
+# Look through the capture's camera (scene "cameras": the game's view when it was
+# captured), in Drone mode. `transform` is its USD world matrix, row by row; the
+# camera looks down its -Z with +Y up. The view keeps its framed distance.
+func view_from_camera(transform: Array) -> bool:
+	if transform.size() != 16:
+		return false
+	var position := Vector3(transform[12], transform[13], transform[14])
+	var back := Vector3(transform[8], transform[9], transform[10]).normalized()
+	if not position.is_finite() or not back.is_finite() or back.is_zero_approx():
+		return false
+	# Invert _basis(): its z axis points from the view centre back to the camera.
+	if world_up.z == 1:
+		pitch = asin(clampf(back.z, -1, 1)); yaw = atan2(back.x, -back.y)
+	else:
+		pitch = asin(clampf(back.y, -1, 1)); yaw = atan2(back.x, back.z)
+	pitch = clampf(pitch, -1.49, 1.49)
+	center = position - _basis().z * distance
+	camera_mode = CameraMode.DRONE
+	_flight_keys.clear(); set_mouse_capture(false, false)
+	_sync_view()
+	_camera_updated()
+	return true
+
 func reset_view() -> void:
 	center = Vector3.ZERO; distance = 8; yaw = 0.6; pitch = 0.3; move_speed = 2
 	camera_mode = CameraMode.DRONE

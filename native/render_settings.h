@@ -59,7 +59,7 @@ struct RenderSettings {
     result.ray_reconstruction = data.value("ray_reconstruction", result.ray_reconstruction);
     result.backend = data.value("backend", result.backend);
     if (result.backend != "pathtrace" && result.backend != "raster") throw std::runtime_error("Unknown OpenRemix backend");
-    if (openremix && result.upscaler != "auto" && result.upscaler != "none" && result.upscaler != "dlss" && result.upscaler != "fsr31") throw std::runtime_error("Unknown OpenRemix upscaler");
+    if (openremix && result.upscaler != "auto" && result.upscaler != "none" && result.upscaler != "dlss" && result.upscaler != "fsr31" && result.upscaler != "xess") throw std::runtime_error("Unknown OpenRemix upscaler");
     if (!openremix && result.upscaler != "auto" && result.upscaler != "none" && result.upscaler != "dlss" && result.upscaler != "nis" && result.upscaler != "taau")
       throw std::runtime_error("Unknown upscaler");
     if (result.quality != "auto" && result.quality != "ultra_performance" && result.quality != "performance" && result.quality != "balanced" && result.quality != "quality" && result.quality != "native")
@@ -100,7 +100,7 @@ struct RenderSettings {
   Json openremix_variables() const {
     const auto preset = quality == "native" ? "native-aa" : quality == "ultra_performance" ? "ultra-performance" : quality.c_str();
     Json result = {{"rtx.native.backend", backend}, {"rtx.native.pathtrace.upscaler", upscaler == "none" ? "off" : upscaler},
-      {"rtx.native.pathtrace.dlssQuality", preset}, {"rtx.native.pathtrace.fsrQuality", preset},
+      {"rtx.native.pathtrace.dlssQuality", preset}, {"rtx.native.pathtrace.fsrQuality", preset}, {"rtx.native.pathtrace.xessQuality", preset},
       {"rtx.native.pathtrace.dlssRayReconstruction", ray_reconstruction ? "1" : "0"},
       {"rtx.native.pathtrace.overrideLight", "0"}, {"rtx.native.pathtrace.localRange", "0"}};
     for (auto it = pathtrace.begin(); it != pathtrace.end(); ++it) {

@@ -1,5 +1,6 @@
 #include "document.h"
 #include "scene_view.h"
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <chrono>
@@ -119,6 +120,103 @@ void texture_resolution(const fs::path& root) {
   check(text(material_file) == original_material && text(directory / "capture.usda") == original_capture, "Preview path resolution must not rewrite capture assets");
 }
 
+// A project lists every capture in its capture folder (a game's rtx-remix/captures),
+// and one attaches when selected, without adding captures one by one.
+void capture_folder(const fs::path& root) {
+  const auto game = root / "game/rtx-remix/captures", elsewhere = root / "other-captures";
+  fs::create_directories(game); fs::create_directories(elsewhere);
+  fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", game / "capture_1.usda");
+  fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", elsewhere / "capture_2.usda");
+  fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", elsewhere / "capture_3.usdc.usda");
+  std::ofstream(elsewhere / "notes.txt") << "not a capture";
+  editor::Document doc;
+  doc.create(game / "capture_1.usda", root / "folder-project/project.usda");
+  check(fs::path(doc.describe()["capture_directory"].get<std::string>()) == fs::weakly_canonical(game),
+        "Without a folder set, the project lists its first capture's folder");
+  doc.dispatch({{"op", "set_capture_directory"}, {"path", elsewhere.string()}});
+  auto listed = doc.describe()["captures"];
+  check(listed.size() == 3 && listed[0]["attached"].get<bool>() && listed[1]["name"] == "capture_2.usda" &&
+          !listed[1]["attached"].get<bool>() && listed[2]["name"] == "capture_3.usdc.usda",
+        "The folder's USD files are listed after the attached capture, other files left out");
+  doc.dispatch({{"op", "add_capture"}, {"path", listed[1]["path"]}});
+  listed = doc.describe()["captures"];
+  check(listed[1]["active"].get<bool>() && listed[1]["attached"].get<bool>() && listed.size() == 3,
+        "Selecting a listed capture attaches and activates it, listed once");
+  doc.save();
+  editor::Document reopened;
+  reopened.open(root / "folder-project/project.usda");
+  check(fs::path(reopened.describe()["capture_directory"].get<std::string>()) == fs::weakly_canonical(elsewhere),
+        "The capture folder is saved with the project");
+  reopened.undo();
+  rejects([&] { reopened.dispatch({{"op", "set_capture_directory"}, {"path", (root / "missing").string()}}); },
+          "A missing capture folder must be rejected");
+  doc.undo(); doc.undo();
+  check(fs::path(doc.describe()["capture_directory"].get<std::string>()) == fs::weakly_canonical(game),
+        "Setting the capture folder can be undone");
+}
+// Mod sublayers: new and existing .usda files composed under mod.usda, edited,
+// undone and removed, as the RTX Remix Toolkit's layer panel does.
+void mod_sublayers(const fs::path& root) {
+  editor::Document doc;
+  fs::create_directories(root / "layers");
+  fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", root / "layers/capture.usda");
+  doc.create(root / "layers/capture.usda", root / "layers/project/project.usda");
+  auto layer_named = [&](const std::string& name) {
+    const auto described = doc.describe();
+    for (const auto& layer : described["layers"]) if (layer["name"] == name) return layer;
+    return Json();
+  };
+  const auto mod = layer_named("mod.usda");
+  check(mod["parent"] != "" && !layer_named("project.usda")["editable"].get<bool>(), "mod.usda is the project file's sublayer");
+  doc.dispatch({{"op", "create_sublayer"}, {"parent", mod["id"]}, {"path", "lights"}});
+  const auto lights = layer_named("lights.usda");
+  check(fs::is_regular_file(root / "layers/project/lights.usda"), "A new layer is written beside its parent, as .usda");
+  check(lights["parent"] == mod["id"] && lights["selected"].get<bool>() && lights["editable"].get<bool>(),
+        "A new layer is mod.usda's sublayer and becomes the authoring layer");
+  doc.dispatch({{"op", "add_light"}, {"type", "SphereLight"}});
+  check(!editor::layer_text(SdfLayer::Find((root / "layers/project/lights.usda").string())).empty() &&
+          editor::layer_text(SdfLayer::Find((root / "layers/project/lights.usda").string())).find("SphereLight") != std::string::npos,
+        "Edits go into the selected sublayer");
+  doc.undo(); doc.undo();
+  check(layer_named("lights.usda").is_null() && layer_named("mod.usda")["selected"].get<bool>(),
+        "Undoing the new layer leaves the stack and authors into mod.usda again");
+  doc.redo();
+  check(!layer_named("lights.usda").is_null(), "Redo restores the sublayer");
+  auto existing = SdfLayer::CreateNew((root / "layers/shared.usda").string()); existing->Save();
+  doc.dispatch({{"op", "add_sublayer"}, {"parent", layer_named("lights.usda")["id"]}, {"path", (root / "layers/shared.usda").string()}});
+  check(layer_named("shared.usda")["parent"] == layer_named("lights.usda")["id"], "Existing layers nest under any mod layer");
+  rejects([&] { doc.dispatch({{"op", "add_sublayer"}, {"parent", mod["id"]}, {"path", (root / "layers/shared.usda").string()}}); },
+          "A layer already in the project must not compose twice");
+  rejects([&] { doc.dispatch({{"op", "add_sublayer"}, {"parent", mod["id"]}, {"path", (root / "layers/capture.usda").string()}}); },
+          "A capture must not become a mod sublayer");
+  rejects([&] { doc.dispatch({{"op", "create_sublayer"}, {"parent", layer_named("project.usda")["id"]}, {"path", "x"}}); },
+          "The project file takes no new layers");
+  check(!fs::exists(root / "layers/project/x.usda"), "A rejected new layer must not leave a file");
+  rejects([&] { doc.dispatch({{"op", "remove_sublayer"}, {"layer", mod["id"]}}); }, "mod.usda itself cannot be removed");
+  doc.dispatch({{"op", "remove_sublayer"}, {"layer", layer_named("lights.usda")["id"]}});
+  check(layer_named("lights.usda").is_null() && layer_named("shared.usda").is_null() && layer_named("mod.usda")["selected"].get<bool>() &&
+          fs::is_regular_file(root / "layers/project/lights.usda"),
+        "Removing a layer drops it and its sublayers from the project, keeping the file");
+  doc.undo();
+  // A value mod.usda sets outvotes the same edit in its sublayer: inspect names mod.usda.
+  doc.dispatch({{"op", "select_layer"}, {"layer", layer_named("mod.usda")["id"]}});
+  const auto lamp = doc.dispatch({{"op", "add_light"}, {"type", "SphereLight"}})["selection"].get<std::string>();
+  doc.dispatch({{"op", "set_authoring_property"}, {"path", lamp}, {"property", "inputs:intensity"}, {"value", 3}});
+  doc.dispatch({{"op", "select_layer"}, {"layer", layer_named("lights.usda")["id"]}});
+  doc.dispatch({{"op", "set_authoring_property"}, {"path", lamp}, {"property", "inputs:intensity"}, {"value", 5}});
+  bool named_stronger = false;
+  const auto lamp_fields = doc.inspect(lamp)["authoring"]["fields"];
+  for (const auto& f : lamp_fields)
+    if (f["property"] == "inputs:intensity") named_stronger = f.value("stronger_layer", std::string()) == "mod.usda";
+  check(named_stronger, "An edit outvoted by a stronger layer names that layer");
+  doc.save();
+  editor::Document reopened;
+  reopened.open(root / "layers/project/project.usda");
+  bool found = false;
+  const auto reopened_layers = reopened.describe()["layers"];
+  for (const auto& layer : reopened_layers) found = found || layer["name"] == "shared.usda";
+  check(found, "Sublayers survive save and reopen");
+}
 void multiple_captures(const fs::path& root) {
   const auto directory = root / "captures";
   fs::create_directories(directory);
@@ -147,7 +245,13 @@ void multiple_captures(const fs::path& root) {
   work->SetSubLayerPaths({"nested.usda", "../a.usda"});
   work->SetSubLayerOffset(SdfLayerOffset(3, 2), 0);
   doc.save();
-  check(doc.describe()["captures"].size() == 1 && !doc.describe()["dirty"].get<bool>(), "Legacy captures must be discovered without edits");
+  {
+    const auto listed = doc.describe()["captures"];
+    const auto attached = std::count_if(listed.begin(), listed.end(), [](const Json& c) { return c["attached"].get<bool>(); });
+    check(attached == 1 && !doc.describe()["dirty"].get<bool>(), "Legacy captures must be discovered without edits");
+    check(listed.size() == 2 && listed[1]["name"] == "b.usda" && !listed[1]["attached"].get<bool>(),
+          "The capture's folder lists its other captures, not yet attached");
+  }
   const auto first = doc.describe()["active_capture"];
   const auto before_add = editor::layer_text(work);
   const std::string instance = "/RootNode/instances/inst_0123456789ABCDEF_0";
@@ -216,6 +320,8 @@ int main() {
     texture_resolution(root);
     linked_project(root);
     multiple_captures(root);
+    capture_folder(root);
+    mod_sublayers(root);
     fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", root / "capture.usda");
     fs::copy_file(fs::path(FIXTURE_DIR) / "replacement.usda", root / "replacement.usda");
     const auto original = text(root / "capture.usda");
@@ -223,6 +329,9 @@ int main() {
     rejects([&] { doc.open(root / "capture.usda"); }, "Opening a capture as an editable project must fail");
     doc.create(root / "capture.usda", root / "project" / "project.usda");
     check(doc.describe()["open"], "Project did not open");
+    rejects([&] { doc.dispatch({{"op", "select_layer"}, {"layer", doc.stage()->GetRootLayer()->GetIdentifier()}}); }, "The project file must not become the authoring layer");
+    for (const auto& layer : doc.describe()["layers"])
+      if (layer["workfile"].get<bool>()) check(!layer["editable"].get<bool>(), "The project file must not be offered as an authoring layer");
     check(!doc.describe()["dirty"].get<bool>(), "New project should start clean");
     auto scene = doc.scene();
     check(scene["meshes"].size() == 2, "Capture must render two instances, not its hidden prototype");

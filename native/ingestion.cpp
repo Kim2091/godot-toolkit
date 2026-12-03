@@ -1,6 +1,7 @@
 #include "document.h"
 
 #include <fstream>
+#include <set>
 #include <cmath>
 #include <algorithm>
 #include <pxr/base/tf/stringUtils.h>
@@ -30,7 +31,8 @@ UsdShadeMaterial make_material(const UsdStageRefPtr& stage, const SdfPath& path,
   bool translucent = properties.value("kind", std::string("opaque")) == "translucent";
   const auto name = translucent ? "AperturePBR_Translucent" : "AperturePBR_Opacity";
   shader.CreateImplementationSourceAttr().Set(TfToken("sourceAsset"));
-  shader.SetSourceAsset(SdfAssetPath(std::string("materials/") + name + ".mdl"), TfToken("mdl"));
+  // By module name, as RTX Remix authors it: the runtime ships the AperturePBR modules.
+  shader.SetSourceAsset(SdfAssetPath(std::string(name) + ".mdl"), TfToken("mdl"));
   shader.SetSourceAssetSubIdentifier(TfToken(name), TfToken("mdl"));
   auto output = shader.CreateOutput(TfToken("out"), SdfValueTypeNames->Token);
   material.CreateSurfaceOutput(TfToken("mdl")).ConnectToSource(output);
@@ -59,10 +61,15 @@ UsdShadeMaterial make_material(const UsdStageRefPtr& stage, const SdfPath& path,
   }
   return material;
 }
-void copy_materials(const Json& request, const fs::path& output) {
-  auto directory = request.value("mdl_directory", std::string());
-  if (directory.empty() || !fs::is_directory(directory)) throw std::runtime_error("Set the bundled AperturePBR material directory before ingesting assets");
-  fs::copy(directory, output / "materials", fs::copy_options::recursive);
+void write_ingestion_metadata(const fs::path& path, const fs::path& source, const Json& warnings) {
+  auto layer = SdfLayer::FindOrOpen(path.string());
+  if (!layer) throw std::runtime_error("Could not reopen ingested asset");
+  VtStringArray messages;
+  for (const auto& warning : warnings) messages.push_back(warning.get<std::string>());
+  auto data = layer->GetCustomLayerData();
+  data[ingestion_metadata_key] = VtValue(VtDictionary{{"source", VtValue(source.generic_string())}, {"warnings", VtValue(messages)}});
+  layer->SetCustomLayerData(data);
+  if (!layer->Save()) throw std::runtime_error("Could not write ingested asset");
 }
 #ifdef EDITOR_WITH_ASSIMP
 GfMatrix4d usd_matrix(const aiMatrix4x4& m) {
@@ -116,9 +123,18 @@ Json ingest_asset(const Json& request, const fs::path& project_directory,
   if (!fs::is_regular_file(source)) throw std::runtime_error("Asset does not exist: " + source.string());
   auto name = TfMakeValidIdentifier(request.value("name", source.stem().string()));
   if (name.empty()) throw std::runtime_error("Invalid asset name");
-  auto destination = project_directory / "assets" / name;
-  if (fs::exists(destination)) throw std::runtime_error("An asset with this name already exists; choose a different name");
-  auto staging = project_directory / "assets" / ("." + name + ".ingesting");
+  // The asset and its textures land directly in the chosen folder, without a folder of their own.
+  fs::path folder = request.value("destination", std::string());
+  if (folder.empty()) folder = project_directory / "assets";
+  else if (folder.is_relative()) folder = project_directory / folder;
+  folder = fs::weakly_canonical(fs::absolute(folder));
+  if (fs::exists(folder) && !fs::is_directory(folder)) throw std::runtime_error("Destination is not a folder: " + folder.string());
+  fs::create_directories(folder);
+  const auto asset_file = name + ".usda";
+  const std::string asset_stem = name;
+  if (fs::exists(folder / asset_file)) throw std::runtime_error("An asset with this name already exists; choose a different name");
+  // Written beside the destination, then moved in once complete, so a failed or canceled job leaves nothing.
+  auto staging = folder / ("." + name + ".ingesting");
   if (fs::exists(staging)) throw std::runtime_error("An ingestion job with this name already exists");
   fs::create_directories(staging);
   Json warnings = Json::array();
@@ -133,18 +149,30 @@ Json ingest_asset(const Json& request, const fs::path& project_directory,
       auto flattened = incoming->Flatten();
       size_t index = 0;
       std::map<std::string, std::string> copied;
+      std::set<std::string> used;
       std::map<fs::path, fs::path> mdl_bundles;
+      auto unique = [&](const fs::path& file) {
+        auto candidate = name + "_" + file.filename().string();
+        for (size_t i = 2; used.count(candidate); ++i)
+          candidate = name + "_" + file.stem().string() + "_" + std::to_string(i) + file.extension().string();
+        used.insert(candidate);
+        return candidate;
+      };
       UsdUtilsModifyAssetPaths(flattened, [&](const std::string& asset) {
-        if (asset.empty()) return asset;
+        if (asset.empty() || runtime_mdl_module(asset)) return asset;
         fs::path path(asset);
         if (!path.is_absolute()) path = source.parent_path() / path;
         if (!fs::is_regular_file(path)) throw std::runtime_error("Missing asset dependency: " + asset);
         auto key = fs::weakly_canonical(path).string();
         if (!copied.count(key)) {
-          if (path.extension() == ".mdl") {
+          if (path.extension() == ".mdl" && runtime_mdl_module(path.filename().string())) {
+            copied[key] = path.filename().string();
+          } else if (path.extension() == ".mdl") {
+            // A custom module keeps its folder, so its sibling and nvidia imports still resolve.
             auto parent = fs::weakly_canonical(path.parent_path());
             if (!mdl_bundles.count(parent)) {
-              auto target = fs::path("materials_" + std::to_string(index++));
+              auto target = fs::path(name + "_mdl" + (index ? "_" + std::to_string(index) : std::string()));
+              ++index;
               mdl_bundles[parent] = target;
               for (const auto& entry : fs::recursive_directory_iterator(parent)) {
                 if (!entry.is_regular_file()) continue;
@@ -156,32 +184,31 @@ Json ingest_asset(const Json& request, const fs::path& project_directory,
             }
             copied[key] = (mdl_bundles.at(parent) / path.filename()).generic_string();
           } else {
-            copied[key] = std::to_string(index++) + "_" + path.filename().string();
+            copied[key] = unique(path);
             fs::copy_file(path, staging / copied[key]);
           }
         }
         return copied.at(key);
       });
-      if (!flattened->Export((staging / "asset.usda").string())) throw std::runtime_error("Could not export ingested asset");
+      if (!flattened->Export((staging / asset_file).string())) throw std::runtime_error("Could not export ingested asset");
     } else if (material_only) {
-      copy_materials(request, staging);
-      auto stage = UsdStage::CreateNew((staging / "asset.usda").string());
+      auto stage = UsdStage::CreateNew((staging / asset_file).string());
       Json properties = request.value("properties", Json::object());
       const auto role = request.value("texture_role", std::string("albedo"));
       const std::map<std::string, std::string> slots{{"albedo", "albedo_texture"}, {"normal", "normal_texture"},
         {"roughness", "roughness_texture"}, {"metallic", "metallic_texture"}, {"emissive", "emissive_texture"}};
       if (!slots.count(role)) throw std::runtime_error("Unknown material texture role");
       if (role == "emissive" && !properties.contains("emissive_intensity")) properties["emissive_intensity"] = 1.f;
+      const auto texture = name + "_" + role + ".dds";
       if (convert && extension != ".dds") {
         auto kind = role == "normal" ? request.value("normal_encoding", std::string("normal_ogl")) :
           (role == "roughness" || role == "metallic" ? "scalar" : "color");
-        convert(source, staging / (role + ".dds"), kind);
-        properties[slots.at(role)] = role + ".dds";
+        convert(source, staging / texture, kind);
       } else {
         if (extension != ".dds") throw std::runtime_error("Texture conversion requires the Godot application; the CLI accepts existing DDS materials");
-        fs::copy_file(source, staging / source.filename());
-        properties[slots.at(role)] = source.filename().generic_string();
+        fs::copy_file(source, staging / texture);
       }
+      properties[slots.at(role)] = texture;
       auto material = make_material(stage, SdfPath("/Material"), properties);
       stage->SetDefaultPrim(material.GetPrim());
       if (!stage->GetRootLayer()->Save()) throw std::runtime_error("Could not write material");
@@ -192,8 +219,7 @@ Json ingest_asset(const Json& request, const fs::path& project_directory,
       Assimp::Importer importer;
       auto imported = importer.ReadFile(source.string(), aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_ValidateDataStructure);
       if (!imported || !imported->mRootNode) throw std::runtime_error(importer.GetErrorString());
-      copy_materials(request, staging);
-      auto stage = UsdStage::CreateNew((staging / "asset.usda").string());
+      auto stage = UsdStage::CreateNew((staging / asset_file).string());
       auto root = UsdGeomXform::Define(stage, SdfPath("/ReferenceTarget"));
       stage->SetDefaultPrim(root.GetPrim());
       UsdGeomSetStageUpAxis(stage, UsdGeomTokens->y);
@@ -238,7 +264,7 @@ Json ingest_asset(const Json& request, const fs::path& project_directory,
           if (properties.contains(key)) continue;
           if (mat->GetTexture(type, 0, &name) != AI_SUCCESS) continue;
           auto embedded = imported->GetEmbeddedTexture(name.C_Str());
-          auto file_name = "texture_" + std::to_string(i) + "_" + key;
+          auto file_name = asset_stem + "_" + std::to_string(i) + "_" + key.substr(0, key.find("_texture"));
           if (embedded) {
             if (embedded->mHeight != 0) throw std::runtime_error("Uncompressed embedded textures require conversion before import");
             file_name += "." + std::string(embedded->achFormatHint);
@@ -277,12 +303,19 @@ Json ingest_asset(const Json& request, const fs::path& project_directory,
       throw std::runtime_error("This build has no Assimp; configure with the Assimp SDK to import FBX, OBJ, or glTF");
 #endif
     }
-    std::ofstream metadata(staging / "ingestion.json");
-    metadata << Json{{"schema", 1}, {"source", source.generic_string()}, {"warnings", warnings}}.dump(2);
-    metadata.close();
+    write_ingestion_metadata(staging / asset_file, source, warnings);
     checkpoint();
-    fs::rename(staging, destination);
+    // Nothing in the folder is replaced: check every name before moving any.
+    std::vector<fs::path> outputs;
+    for (const auto& entry : fs::directory_iterator(staging)) {
+      if (fs::exists(folder / entry.path().filename()))
+        throw std::runtime_error("A file named " + entry.path().filename().string() + " already exists in " +
+                                 folder.string() + "; choose a different name");
+      outputs.push_back(entry.path());
+    }
+    for (const auto& output : outputs) fs::rename(output, folder / output.filename());
+    fs::remove_all(staging);
   } catch (...) { fs::remove_all(staging); throw; }
-  return {{"asset", (destination / "asset.usda").generic_string()}, {"warnings", warnings}};
+  return {{"asset", (folder / asset_file).generic_string()}, {"warnings", warnings}};
 }
 }

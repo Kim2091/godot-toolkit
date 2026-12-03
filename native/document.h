@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -43,7 +44,19 @@ private:
   void require_stage() const;
   void select_layer(const std::string& identifier);
   Json captures() const;
+  fs::path capture_directory() const;
+  void set_capture_directory(const fs::path& path);
   void select_capture(const fs::path& path, bool add);
+  // Replacement sublayers of a mod layer (layers the mod.usda composes), as in the
+  // RTX Remix Toolkit's layer panel. The files stay on disk when removed.
+  void create_sublayer(const std::string& parent, const fs::path& path);
+  void add_sublayer(const std::string& parent, const fs::path& path);
+  void remove_sublayer(const std::string& identifier);
+  void insert_sublayer(const pxr::SdfLayerHandle& parent, const pxr::SdfLayerHandle& child, const std::string& label);
+  pxr::SdfLayerHandle stack_layer(const std::string& identifier) const;
+  void keep_edit_target();
+  std::string attach_at_origin(const std::string& path, const std::string& parent, bool keep_translation);
+  void retain_layers();
   void edit_layer(const std::string& label, const pxr::SdfLayerHandle& layer, const std::function<void()>& operation, bool lights_only = false);
   bool is_light_edit(const Json& request) const;
   void set_property(const Json& request);
@@ -73,6 +86,10 @@ private:
   std::vector<Edit> redo_;
   std::map<std::string, std::string> saved_layers_;
   uint64_t revision_ = 0;
+  // Every layer the stage has composed, kept open while the project is: a layer
+  // that leaves the stack (removed or undone) keeps its unsaved edits, and the
+  // undo history's handles to it stay valid.
+  std::set<pxr::SdfLayerRefPtr> retained_layers_;
   bool last_edit_lights_only_ = false;
 };
 
@@ -82,6 +99,13 @@ Json describe_authoring(const pxr::UsdPrim& prim, const pxr::SdfLayerHandle& edi
 Json compose_material(const pxr::UsdPrim& prim);
 Json preview_asset(const fs::path& path);
 std::string resolved_texture_path(const pxr::UsdPrim& prim, const char* name);
+// Ingested assets record their source here (custom layer data), in place of a sidecar file.
+constexpr const char* ingestion_metadata_key = "remix_studio_ingestion";
+// AperturePBR modules ship with the RTX Remix runtime and are referenced by name, never copied.
+inline bool runtime_mdl_module(const std::string& asset) {
+  return asset.find_first_of("/\\") == std::string::npos && asset.rfind("AperturePBR_", 0) == 0 &&
+    asset.size() > 4 && asset.compare(asset.size() - 4, 4, ".mdl") == 0;
+}
 using TextureConverter = std::function<void(const fs::path&, const fs::path&, const std::string&)>;
 Json ingest_asset(const Json& request, const fs::path& project_directory,
                   const TextureConverter& convert = {}, const std::function<bool()>& canceled = {});
