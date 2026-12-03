@@ -126,6 +126,19 @@ func run() -> void:
 	field.grab_focus()
 	tap(KEY_Z)
 	check(not view.mouse_captured, "Typing in an inspector field must not capture the viewport")
+	# A capture's camera (a Half-Life capture's, Z up): the view takes its position and direction.
+	for up_axis in ["Z", "Y"]:
+		view.set_scene({"meshes": [], "lights": [], "up_axis": up_axis})
+		var matrix: Array = [0.7866327, 0.6174210, 0.0, 0, -0.2054367, 0.2617392, 0.9430209, 0, 0.5822410, -0.7418113, 0.3327336, 0, 484.03, 318.03, -175.94, 1]
+		if up_axis == "Y":
+			matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 3, 4, 1] # looking down -Z
+		check(view.view_from_camera(matrix), "A capture camera must be accepted (%s up)" % up_axis)
+		var looked: Array = view.camera().forward
+		var expected := -Vector3(matrix[8], matrix[9], matrix[10]).normalized()
+		check(eye().is_equal_approx(Vector3(matrix[12], matrix[13], matrix[14])), "The view must sit at the capture camera (%s up)" % up_axis)
+		check(Vector3(looked[0], looked[1], looked[2]).is_equal_approx(expected), "The view must look where the capture camera looked (%s up)" % up_axis)
+		check(view.camera_mode == LayoutView.CameraMode.DRONE, "The capture camera view is a Drone view")
+	check(not view.view_from_camera([1, 2, 3]), "A malformed camera is refused")
 	view.set_scene({"meshes": [], "lights": []})
 	view.queue_free()
 	await process_frame

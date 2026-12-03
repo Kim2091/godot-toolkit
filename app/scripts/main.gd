@@ -270,6 +270,8 @@ func _build_ui() -> void:
 		_sync_renderer())
 	view_tools.add_child(render_toggle)
 	_button("Render settings", _show_render_settings, view_tools)
+	var game_camera := _button("Game camera", _view_from_capture_camera, view_tools)
+	game_camera.tooltip_text = "Look through the camera the game had when this capture was taken."
 	camera_mode = OptionButton.new()
 	camera_mode.add_item("Drone", LayoutView.CameraMode.DRONE)
 	camera_mode.add_item("Orbit", LayoutView.CameraMode.ORBIT)
@@ -489,7 +491,9 @@ func _refresh(scene_changed := true, lights_only := false) -> void:
 		if first:
 			var camera = sessions.camera_for(state.path, state.get("active_capture", ""))
 			if not viewport.restore_view_state(camera, false):
+				# A capture seen for the first time opens at the game's camera, when it has one.
 				viewport.reset_view()
+				_view_from_capture_camera()
 			camera_mode.select(viewport.camera_mode)
 		restoring_view = false
 		if renderer.is_ready:
@@ -543,6 +547,13 @@ func _spawn_light(type: String) -> void:
 		return
 	var pose: Transform3D = viewport.light_spawn_transform(type, defaults.properties)
 	_command({"op": "add_light", "type": type, "world_matrix": viewport.TransformGizmo.to_array(pose)})
+
+func _view_from_capture_camera() -> bool:
+	var cameras: Array = last_scene.get("cameras", [])
+	if cameras.is_empty():
+		return false
+	camera_mode.select(camera_mode.get_item_index(LayoutView.CameraMode.DRONE))
+	return viewport.view_from_camera(cameras[0].get("transform", []))
 
 func _is_light(path: String) -> bool:
 	for prim in state.get("prims", []):
