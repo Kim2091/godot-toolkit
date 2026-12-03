@@ -446,11 +446,28 @@ Json Document::inspect(const std::string& path) const {
   } catch (const std::runtime_error&) {
     result["authoring"]["editable"] = false;
   }
+  // A sublayer is weaker than the layer that composes it: where a stronger layer
+  // of the project already sets a value, an edit in the authoring layer is
+  // outvoted and does not show. Name that layer, so the panel can say so.
+  const auto stack = stage_->GetLayerStack(false);
+  const auto rank = [&](const SdfLayerHandle& layer) {
+    const auto found = std::find(stack.begin(), stack.end(), layer);
+    return found == stack.end() ? stack.size() : size_t(found - stack.begin());
+  };
+  const auto edit_rank = rank(edit_layer_);
   for (auto& field : result["authoring"]["fields"]) {
     try {
       auto owner = SdfPath(authored_path(field["path"].get<std::string>()));
-      auto spec = edit_layer_->GetAttributeAtPath(owner.AppendProperty(TfToken(field["property"].get<std::string>())));
+      const TfToken name(field["property"].get<std::string>());
+      auto spec = edit_layer_->GetAttributeAtPath(owner.AppendProperty(name));
       field["overridden"] = bool(spec && spec->HasDefaultValue());
+      if (auto attr = stage_->GetPrimAtPath(owner).GetAttribute(name)) {
+        for (const auto& strongest : attr.GetPropertyStack(UsdTimeCode::Default())) {
+          if (!strongest->HasDefaultValue()) continue;
+          if (rank(strongest->GetLayer()) < edit_rank) field["stronger_layer"] = strongest->GetLayer()->GetDisplayName();
+          break;
+        }
+      }
     } catch (const std::runtime_error&) { field["overridden"] = false; }
   }
   try {

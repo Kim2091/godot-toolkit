@@ -296,6 +296,15 @@ func _update_field(field: Dictionary, field_values: Dictionary) -> void:
 	values[id] = field.value
 	var widget: Control = controls[id].widget
 	controls[id].reset.disabled = not field.get("overridden", false) or not field.get("editable", true)
+	# Set in a stronger layer (mod.usda above one of its sublayers): edits here are outvoted.
+	var label: Label = controls[id].reset.get_parent().get_child(0)
+	var stronger: String = field.get("stronger_layer", "")
+	if stronger.is_empty():
+		label.remove_theme_color_override("font_color")
+		label.tooltip_text = field.label + ("\n" + field.tooltip if field.has("tooltip") else "")
+	else:
+		label.add_theme_color_override("font_color", Color("e8a45c"))
+		label.tooltip_text = "%s is set in %s, a stronger layer than the authoring layer, so edits here don't show. Select %s to edit it, or reset it there." % [field.label, stronger, stronger]
 	var enabled: bool = field.get("editable", true) and (not field.has("enabled_by") or bool(field_values.get(field.path + "|" + field.enabled_by, false)))
 	enabled = enabled and (not field.has("disabled_by") or not bool(field_values.get(field.path + "|" + field.disabled_by, false)))
 	if controls[id].has("fields"):

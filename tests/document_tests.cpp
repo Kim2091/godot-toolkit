@@ -198,6 +198,17 @@ void mod_sublayers(const fs::path& root) {
           fs::is_regular_file(root / "layers/project/lights.usda"),
         "Removing a layer drops it and its sublayers from the project, keeping the file");
   doc.undo();
+  // A value mod.usda sets outvotes the same edit in its sublayer: inspect names mod.usda.
+  doc.dispatch({{"op", "select_layer"}, {"layer", layer_named("mod.usda")["id"]}});
+  const auto lamp = doc.dispatch({{"op", "add_light"}, {"type", "SphereLight"}})["selection"].get<std::string>();
+  doc.dispatch({{"op", "set_authoring_property"}, {"path", lamp}, {"property", "inputs:intensity"}, {"value", 3}});
+  doc.dispatch({{"op", "select_layer"}, {"layer", layer_named("lights.usda")["id"]}});
+  doc.dispatch({{"op", "set_authoring_property"}, {"path", lamp}, {"property", "inputs:intensity"}, {"value", 5}});
+  bool named_stronger = false;
+  const auto lamp_fields = doc.inspect(lamp)["authoring"]["fields"];
+  for (const auto& f : lamp_fields)
+    if (f["property"] == "inputs:intensity") named_stronger = f.value("stronger_layer", std::string()) == "mod.usda";
+  check(named_stronger, "An edit outvoted by a stronger layer names that layer");
   doc.save();
   editor::Document reopened;
   reopened.open(root / "layers/project/project.usda");

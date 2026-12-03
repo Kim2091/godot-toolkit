@@ -376,6 +376,16 @@ func _request(data: Dictionary) -> Dictionary:
 		return {}
 	return result
 
+# An edit in a sublayer under a stronger layer that already sets the value is
+# outvoted: say where it is set, rather than let it look as if nothing happened.
+func _note_outvoted_edit(data: Dictionary) -> void:
+	var details := _request({"op": "inspect", "path": data.path})
+	for field in details.get("authoring", {}).get("fields", []):
+		if field.property == data.property and not String(field.get("stronger_layer", "")).is_empty():
+			_log("%s was written to %s, but %s also sets it and is stronger, so the edit doesn't show. Select %s in Layers to change it." % [
+				field.label, String(_selected_layer().get("name", "the authoring layer")), field.stronger_layer, field.stronger_layer])
+			return
+
 func _command(data: Dictionary) -> void:
 	viewport.cancel_parent_pick()
 	if data.op == "open" and not FileAccess.file_exists(data.path):
@@ -416,6 +426,8 @@ func _command(data: Dictionary) -> void:
 			viewport.set_mouse_capture(false); viewport.rendered_texture = null
 		state = result.document
 		_refresh(state.get("revision", -1) != previous_revision, result.get("scene_update") == "lights")
+		if data.op == "set_authoring_property":
+			_note_outvoted_edit(data)
 		if capture_changed:
 			_sync_renderer()
 	if data.op in ["open", "create"]:
