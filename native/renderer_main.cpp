@@ -268,6 +268,11 @@ public:
     // them. Otherwise the Quality layer outranks SetConfigVariable's User
     // layer (the native Low preset disables stochastic alpha blending).
     checked(api_.SetConfigVariable("rtx.graphicsPreset", "4"), "Select custom viewport settings");
+    // Sampler feedback streams each texture at the mips the frame sampled, which
+    // leaves low-resolution game textures (Half-Life's) blurry until the camera is
+    // close. Without it, Remix keeps every mip of the textures in use. It takes
+    // effect as textures are first registered, so set it before the scene arrives.
+    checked(api_.SetConfigVariable("rtx.texturemanager.samplerFeedbackEnable", "False"), "Keep viewport textures at full resolution");
     }
     api_.SetUIState(REMIXAPI_UI_STATE_NONE);
     camera_ = {{"position", {0, 2, 5}}, {"forward", {0, 0, -1}}, {"up", {0, 1, 0}}, {"right", {1, 0, 0}}, {"fov", 60.0}};
