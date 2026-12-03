@@ -767,6 +767,19 @@ std::string Document::set_parent(const Json& request) {
   return SdfPath(displayed_parent).AppendChild(next.GetNameToken()).GetString();
 }
 
+// A new light or mesh made a child of `parent` at its origin and rotation: its
+// own local transform (a mesh's unit and axis correction, a light's aim) kept
+// relative to the parent instead of the world. A light takes no offset from it.
+std::string Document::attach_at_origin(const std::string& path, const std::string& parent, bool keep_translation) {
+  GfMatrix4d local(1);
+  bool reset = false;
+  UsdGeomXformable(stage_->GetPrimAtPath(SdfPath(path))).GetLocalTransformation(&local, &reset, UsdTimeCode::EarliestTime());
+  if (!keep_translation) local.SetTranslateOnly(GfVec3d(0));
+  const auto attached = set_parent({{"path", path}, {"parent", parent}});
+  set_transform({{"path", attached}, {"matrix", matrix_json(local)}});
+  return attached;
+}
+
 std::string Document::add_reference(const Json& request) {
   const auto selected = request.value("path", std::string());
   if (request.value("replace", false) && selected.empty()) throw std::runtime_error("Select a captured mesh to replace");
@@ -848,6 +861,8 @@ std::string Document::add_reference(const Json& request) {
   if (auto source_xform = UsdGeomXformable(source->GetDefaultPrim()))
     source_xform.GetLocalTransformation(&asset_transform, &reset, UsdTimeCode::EarliestTime());
   author_transform(UsdGeomXformable(prim), asset_transform * normalization, false);
+  if (const auto parent = request.value("parent", std::string()); !parent.empty() && !replace && selected.empty() && UsdGeomXformable(stage_->GetPrimAtPath(SdfPath(parent))))
+    return attach_at_origin(path, parent, true);
   if (request.contains("translation")) {
     if (selected.empty()) {
       UsdGeomXformCache cache(UsdTimeCode::EarliestTime());
@@ -1025,6 +1040,8 @@ std::string Document::add_light(const Json& request) {
     auto preserve = stage_->OverridePrim(SdfPath(anchor)).CreateAttribute(TfToken("preserveOriginalDrawCall"), SdfValueTypeNames->Int, true);
     int previous = 1; preserve.Get(&previous); preserve.Set(previous);
   }
+  if (const auto parent = request.value("parent", std::string()); !parent.empty() && selected.empty() && UsdGeomXformable(stage_->GetPrimAtPath(SdfPath(parent))))
+    return attach_at_origin(path, parent, false);
   auto position = vector3(request.value("translation", Json::array({0, 0, 0})));
   if (request.contains("world_matrix")) {
     set_transform({{"path", path}, {"world_matrix", request.at("world_matrix")}});

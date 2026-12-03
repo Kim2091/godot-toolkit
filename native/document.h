@@ -55,6 +55,7 @@ private:
   void insert_sublayer(const pxr::SdfLayerHandle& parent, const pxr::SdfLayerHandle& child, const std::string& label);
   pxr::SdfLayerHandle stack_layer(const std::string& identifier) const;
   void keep_edit_target();
+  std::string attach_at_origin(const std::string& path, const std::string& parent, bool keep_translation);
   void retain_layers();
   void edit_layer(const std::string& label, const pxr::SdfLayerHandle& layer, const std::function<void()>& operation, bool lights_only = false);
   bool is_light_edit(const Json& request) const;

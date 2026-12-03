@@ -115,6 +115,20 @@ int main() {
     bool reset = false;
     auto local = UsdGeomXformCache().ComputeRelativeTransform(packaged->GetPrimAtPath(published), root_prim, &reset);
     same(local * world(doc, instance), pose, "Runtime draw-call transform must reconstruct the visible attachment pose");
+    // Spawning with an object selected: the new light or mesh becomes its child,
+    // at its origin and rotation, keeping only its own orientation.
+    const auto spawned_light = selected({{"op", "add_light"}, {"type", "SphereLight"}, {"parent", instance}});
+    check(doc.inspect(spawned_light)["attachment"]["parent"] == instance, "A light spawned with a selection is its child");
+    same(world(doc, spawned_light), world(doc, instance), "A spawned child light sits at its parent's origin and rotation");
+    const auto asset = (fs::path(FIXTURE_DIR) / "replacement.usda").string();
+    const auto loose = selected({{"op", "add_mesh"}, {"asset", asset}});
+    GfMatrix4d own(1); bool own_reset = false;
+    UsdGeomXformable(doc.stage()->GetPrimAtPath(SdfPath(loose))).GetLocalTransformation(&own, &own_reset, UsdTimeCode::EarliestTime());
+    const auto spawned_mesh = selected({{"op", "add_mesh"}, {"asset", asset}, {"parent", instance}});
+    check(doc.inspect(spawned_mesh)["attachment"]["parent"] == instance, "A mesh added with a selection is its child");
+    same(world(doc, spawned_mesh), own * world(doc, instance), "An added child mesh keeps its own transform relative to its parent");
+    const auto unparented = selected({{"op", "add_light"}, {"type", "SphereLight"}, {"parent", "/RootNode/Looks"}});
+    check(doc.inspect(unparented)["attachment"]["parent"] == "", "A selection that cannot hold children leaves the light unattached");
     check(text(capture) == original, "Placement must leave the capture untouched");
     check(errors.IsClean(), "Placement emitted USD errors");
     fs::remove_all(root);

@@ -103,6 +103,15 @@ func run() -> void:
 	var mesh: String = app.selection
 	check(mesh.begins_with("/RootNode/StudioAssets/ref_") and app.last_scene.meshes.size() == 3, "Add mesh must work without selecting a captured prim")
 	app._command({"op": "delete", "path": mesh})
+	# With an object selected, a new light or mesh becomes its child.
+	app._select(PARENT)
+	app._spawn_light("SphereLight")
+	check(app.selection.get_base_dir() == PARENT, "A light spawned with an object selected must become its child")
+	app._command({"op": "delete", "path": app.selection})
+	app._select(PARENT)
+	app._use_asset("add_mesh")
+	check(app.selection.get_base_dir() == PARENT, "A mesh added with an object selected must become its child")
+	app._command({"op": "delete", "path": app.selection})
 	app._select(light)
 	app.viewport.center = Vector3(1, 1, 0); app.viewport.distance = 9; app.viewport.yaw = 0.5; app.viewport.pitch = 0.6
 	app.viewport._camera_updated()

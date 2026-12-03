@@ -535,9 +535,19 @@ func _begin_parent_pick(path: String) -> void:
 func _spawn_light(type: String) -> void:
 	var defaults := _request({"op": "light_defaults", "type": type})
 	if defaults.is_empty(): return
-	var pose: Transform3D = viewport.light_spawn_transform(type, defaults.properties)
 	library_selection = ""
+	# With an object selected, the light becomes its child, at its origin and rotation.
+	# A selected light does not: spawning lights in a row would chain them.
+	if not selection.is_empty() and not _is_light(selection):
+		_command({"op": "add_light", "type": type, "parent": selection})
+		return
+	var pose: Transform3D = viewport.light_spawn_transform(type, defaults.properties)
 	_command({"op": "add_light", "type": type, "world_matrix": viewport.TransformGizmo.to_array(pose)})
+
+func _is_light(path: String) -> bool:
+	for prim in state.get("prims", []):
+		if prim.path == path: return String(prim.type).ends_with("Light")
+	return false
 
 func _place_selection_at_cursor() -> void:
 	if selection.is_empty() or not state.get("open", false): return
@@ -956,7 +966,10 @@ func _use_asset(op: String) -> void:
 		target = inspector.selected_material
 	library_selection = ""
 	var command := {"op": op, "asset": assets.catalog.absolute_path(id)}
-	if op == "add_mesh":
+	if op == "add_mesh" and not target.is_empty():
+		# With an object selected, the mesh becomes its child, at its origin and rotation.
+		command["parent"] = target
+	elif op == "add_mesh":
 		command["translation"] = viewport._array(viewport.center)
 	else:
 		command["path"] = target
