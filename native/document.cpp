@@ -62,6 +62,13 @@ bool authorable(const SdfLayerHandle& layer) {
   return type != "capture" && type != "workfile" && layer->PermissionToEdit();
 }
 constexpr const char* capture_catalog = "remix_studio_captures";
+// The folder the project lists captures from (a game's rtx-remix/captures), relative to the workfile.
+constexpr const char* capture_directory_key = "remix_studio_capture_directory";
+bool usd_file(const fs::path& path) {
+  auto extension = path.extension().string();
+  std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
+  return extension == ".usd" || extension == ".usda" || extension == ".usdc";
+}
 constexpr const char* standalone_root = "/RootNode/StudioAssets";
 const TfToken replacement_tag("remixStudioMeshReplacement");
 const TfToken replacement_restore("remixStudioMeshRestore");
@@ -221,7 +228,7 @@ Json Document::captures() const {
   Json result = Json::array();
   std::set<std::string> seen;
   const auto metadata = root->GetCustomLayerData();
-  auto append = [&](const std::string& asset) {
+  auto append = [&](const std::string& asset, bool attached) {
     auto path = fs::weakly_canonical(fs::path(root->GetRealPath()).parent_path() / asset);
     const auto id = relative_asset(path, root);
     if (!seen.insert(id).second) return;
@@ -231,17 +238,60 @@ Json Document::captures() const {
       if (resolved == path) active = true;
     }
     result.push_back({{"id", id}, {"path", path.generic_string()}, {"name", path.filename().string()},
-      {"active", active}, {"missing", !fs::is_regular_file(path)}});
+      {"active", active}, {"attached", attached}, {"missing", !fs::is_regular_file(path)}});
   };
   auto stored = metadata.find(capture_catalog);
   if (stored != metadata.end() && stored->second.IsHolding<VtStringArray>())
-    for (const auto& path : stored->second.Get<VtStringArray>()) append(path);
+    for (const auto& path : stored->second.Get<VtStringArray>()) append(path, true);
   // Discover captures in existing workfiles without changing their metadata.
   for (const auto& asset : root->GetSubLayerPaths()) {
     auto layer = SdfLayer::FindOrOpenRelativeToLayer(root, asset);
-    if (layer && is_capture(layer)) append(asset);
+    if (layer && is_capture(layer)) append(asset, true);
+  }
+  // Every USD file in the capture folder is listed; one attaches when first selected.
+  // Remix writes only captures there, so the files are not opened to check.
+  std::error_code error;
+  const auto directory = capture_directory();
+  if (!directory.empty() && fs::is_directory(directory, error)) {
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::directory_iterator(directory, error))
+      if (entry.is_regular_file(error) && usd_file(entry.path())) files.push_back(entry.path());
+    std::sort(files.begin(), files.end());
+    for (const auto& file : files) append(relative_asset(file, root), false);
   }
   return result;
+}
+
+fs::path Document::capture_directory() const {
+  auto root = stage_->GetRootLayer();
+  const auto base = fs::path(root->GetRealPath()).parent_path();
+  const auto metadata = root->GetCustomLayerData();
+  auto stored = metadata.find(capture_directory_key);
+  if (stored != metadata.end() && stored->second.IsHolding<std::string>() && !stored->second.Get<std::string>().empty())
+    return fs::weakly_canonical(base / stored->second.Get<std::string>());
+  // Unset, it is the folder of the project's first capture: a game's rtx-remix/captures.
+  auto catalog = metadata.find(capture_catalog);
+  if (catalog != metadata.end() && catalog->second.IsHolding<VtStringArray>() && !catalog->second.Get<VtStringArray>().empty())
+    return fs::weakly_canonical(base / catalog->second.Get<VtStringArray>()[0]).parent_path();
+  for (const auto& asset : root->GetSubLayerPaths()) {
+    auto layer = SdfLayer::FindOrOpenRelativeToLayer(root, asset);
+    if (layer && is_capture(layer)) return fs::weakly_canonical(base / std::string(asset)).parent_path();
+  }
+  return {};
+}
+
+void Document::set_capture_directory(const fs::path& path) {
+  require_stage();
+  auto root = stage_->GetRootLayer();
+  const auto absolute = fs::weakly_canonical(path.is_absolute() ? path : project_path_.parent_path() / path);
+  if (!fs::is_directory(absolute)) throw std::runtime_error("Capture folder does not exist: " + absolute.string());
+  if (layer_type(root) == "replacement")
+    throw std::runtime_error(root->GetDisplayName() + " is a mod (replacement) layer. Open the project workfile to set its capture folder.");
+  edit_layer("Set capture folder", root, [&] {
+    auto metadata = root->GetCustomLayerData();
+    metadata[capture_directory_key] = VtValue(fs::relative(absolute, fs::path(root->GetRealPath()).parent_path()).generic_string());
+    root->SetCustomLayerData(metadata);
+  });
 }
 
 void Document::select_capture(const fs::path& path, bool add) {
@@ -333,7 +383,7 @@ Json Document::describe() const {
   std::string active_capture;
   for (const auto& capture : capture_list) if (capture["active"].get<bool>()) { active_capture = capture["id"]; break; }
   return {{"open", true}, {"path", project_path_.generic_string()}, {"dirty", dirty()},
-    {"captures", capture_list}, {"active_capture", active_capture},
+    {"captures", capture_list}, {"active_capture", active_capture}, {"capture_directory", capture_directory().generic_string()},
     {"revision", revision_}, {"up_axis", UsdGeomGetStageUpAxis(stage_).GetString()},
     {"meters_per_unit", UsdGeomGetStageMetersPerUnit(stage_)}, {"prims", prims},
     {"layers", layers}, {"warnings", warnings}, {"can_undo", !undo_.empty()}, {"can_redo", !redo_.empty()}};
@@ -1135,6 +1185,7 @@ Json Document::dispatch(const Json& request) {
   else if (op == "create") create(required(request, "capture"), required(request, "path"));
   else if (op == "add_capture") select_capture(required(request, "path"), true);
   else if (op == "select_capture") select_capture(required(request, "path"), false);
+  else if (op == "set_capture_directory") set_capture_directory(required(request, "path"));
   else if (op == "save") save();
   else if (op == "package") package(required(request, "path"));
   else if (op == "game_link_status" || op == "game_link" || op == "game_sync" || op == "game_unlink") return game_link(request);

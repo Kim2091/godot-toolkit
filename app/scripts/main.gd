@@ -39,8 +39,9 @@ var tree: Tree
 var assets: Control
 var inspector: VBoxContainer
 var layer_picker: OptionButton
-var capture_picker: OptionButton
-var add_capture_button: Button
+var capture_list: ItemList
+var capture_folder_label: Label
+var capture_folder_button: Button
 var status: Label
 var project_label: Label
 var output: RichTextLabel
@@ -184,16 +185,22 @@ func _build_ui() -> void:
 	var capture_tools := HBoxContainer.new()
 	left.add_child(capture_tools)
 	_label("CAPTURE", capture_tools, 12).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_capture_button = _button("Add capture", _choose_add_capture, capture_tools)
-	add_capture_button.disabled = true
-	capture_picker = OptionButton.new()
-	capture_picker.fit_to_longest_item = false
-	capture_picker.clip_text = true
-	capture_picker.disabled = true
-	capture_picker.item_selected.connect(func(index: int):
+	capture_folder_button = _button("Capture folder…", _choose_capture_folder, capture_tools)
+	capture_folder_button.tooltip_text = "Choose the folder whose captures are listed, such as a game's rtx-remix/captures."
+	capture_folder_button.disabled = true
+	capture_folder_label = _label("", left, 11)
+	capture_folder_label.clip_text = true
+	capture_folder_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	capture_folder_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	# Every capture in the folder, as the RTX Remix Toolkit lists them: select one to load it.
+	capture_list = ItemList.new()
+	capture_list.custom_minimum_size.y = 130
+	capture_list.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	capture_list.item_selected.connect(func(index: int):
 		if not refreshing:
-			_change_capture(capture_picker.get_item_metadata(index)))
-	left.add_child(capture_picker)
+			var entry: Dictionary = capture_list.get_item_metadata(index)
+			_change_capture(entry.id, not entry.get("attached", true)))
+	left.add_child(capture_list)
 	_label("SCENE", left)
 	tree = Tree.new()
 	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -568,25 +575,34 @@ func _open_project(path: String) -> void:
 	_command({"op": "open", "path": path})
 
 func _refresh_captures() -> void:
-	capture_picker.clear()
-	add_capture_button.disabled = not state.get("open", false)
+	capture_list.clear()
+	var open: bool = state.get("open", false)
+	capture_folder_button.disabled = not open
+	var folder: String = state.get("capture_directory", "")
+	capture_folder_label.text = ("Folder: " + folder.get_file()) if not folder.is_empty() else ("No capture folder" if open else "")
+	capture_folder_label.tooltip_text = folder
 	for capture in state.get("captures", []):
-		capture_picker.add_item(capture.name + (" (missing)" if capture.missing else ""))
-		var index := capture_picker.item_count - 1
-		capture_picker.set_item_metadata(index, capture.id)
-		capture_picker.get_popup().set_item_tooltip(index, capture.path)
-		capture_picker.set_item_disabled(index, capture.missing)
+		var index := capture_list.add_item(String(capture.name).get_basename() + (" (missing)" if capture.missing else ""))
+		capture_list.set_item_metadata(index, capture)
+		var note := "" if capture.get("attached", true) else "\nNot loaded in this project yet: select it to load it."
+		capture_list.set_item_tooltip(index, capture.path + note)
+		capture_list.set_item_disabled(index, capture.missing)
+		if not capture.get("attached", true):
+			capture_list.set_item_custom_fg_color(index, Color("9aa8b5"))
 		if capture.active:
-			capture_picker.select(index)
-			capture_picker.tooltip_text = capture.path
-	capture_picker.disabled = capture_picker.item_count == 0
+			capture_list.select(index)
+			capture_list.ensure_current_is_visible()
 
-func _choose_add_capture() -> void:
+func _choose_capture_folder() -> void:
 	if not state.get("open", false):
 		return
 	inspector._finish_editing()
 	await get_tree().process_frame
-	_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Add capture to project", ["*.usd,*.usda,*.usdc ; Remix captures"], func(path: String): _change_capture(path, true))
+	var picker := _dialog(FileDialog.FILE_MODE_OPEN_DIR, "Choose capture folder", [], func(path: String):
+		_command({"op": "set_capture_directory", "path": path}))
+	var folder: String = state.get("capture_directory", "")
+	if picker != null and DirAccess.dir_exists_absolute(folder):
+		picker.current_dir = folder
 
 func _change_capture(path: String, add := false) -> void:
 	inspector._finish_editing()

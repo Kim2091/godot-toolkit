@@ -1,5 +1,6 @@
 #include "document.h"
 #include "scene_view.h"
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <chrono>
@@ -119,6 +120,40 @@ void texture_resolution(const fs::path& root) {
   check(text(material_file) == original_material && text(directory / "capture.usda") == original_capture, "Preview path resolution must not rewrite capture assets");
 }
 
+// A project lists every capture in its capture folder (a game's rtx-remix/captures),
+// and one attaches when selected, without adding captures one by one.
+void capture_folder(const fs::path& root) {
+  const auto game = root / "game/rtx-remix/captures", elsewhere = root / "other-captures";
+  fs::create_directories(game); fs::create_directories(elsewhere);
+  fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", game / "capture_1.usda");
+  fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", elsewhere / "capture_2.usda");
+  fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", elsewhere / "capture_3.usdc.usda");
+  std::ofstream(elsewhere / "notes.txt") << "not a capture";
+  editor::Document doc;
+  doc.create(game / "capture_1.usda", root / "folder-project/project.usda");
+  check(fs::path(doc.describe()["capture_directory"].get<std::string>()) == fs::weakly_canonical(game),
+        "Without a folder set, the project lists its first capture's folder");
+  doc.dispatch({{"op", "set_capture_directory"}, {"path", elsewhere.string()}});
+  auto listed = doc.describe()["captures"];
+  check(listed.size() == 3 && listed[0]["attached"].get<bool>() && listed[1]["name"] == "capture_2.usda" &&
+          !listed[1]["attached"].get<bool>() && listed[2]["name"] == "capture_3.usdc.usda",
+        "The folder's USD files are listed after the attached capture, other files left out");
+  doc.dispatch({{"op", "add_capture"}, {"path", listed[1]["path"]}});
+  listed = doc.describe()["captures"];
+  check(listed[1]["active"].get<bool>() && listed[1]["attached"].get<bool>() && listed.size() == 3,
+        "Selecting a listed capture attaches and activates it, listed once");
+  doc.save();
+  editor::Document reopened;
+  reopened.open(root / "folder-project/project.usda");
+  check(fs::path(reopened.describe()["capture_directory"].get<std::string>()) == fs::weakly_canonical(elsewhere),
+        "The capture folder is saved with the project");
+  reopened.undo();
+  rejects([&] { reopened.dispatch({{"op", "set_capture_directory"}, {"path", (root / "missing").string()}}); },
+          "A missing capture folder must be rejected");
+  doc.undo(); doc.undo();
+  check(fs::path(doc.describe()["capture_directory"].get<std::string>()) == fs::weakly_canonical(game),
+        "Setting the capture folder can be undone");
+}
 void multiple_captures(const fs::path& root) {
   const auto directory = root / "captures";
   fs::create_directories(directory);
@@ -147,7 +182,13 @@ void multiple_captures(const fs::path& root) {
   work->SetSubLayerPaths({"nested.usda", "../a.usda"});
   work->SetSubLayerOffset(SdfLayerOffset(3, 2), 0);
   doc.save();
-  check(doc.describe()["captures"].size() == 1 && !doc.describe()["dirty"].get<bool>(), "Legacy captures must be discovered without edits");
+  {
+    const auto listed = doc.describe()["captures"];
+    const auto attached = std::count_if(listed.begin(), listed.end(), [](const Json& c) { return c["attached"].get<bool>(); });
+    check(attached == 1 && !doc.describe()["dirty"].get<bool>(), "Legacy captures must be discovered without edits");
+    check(listed.size() == 2 && listed[1]["name"] == "b.usda" && !listed[1]["attached"].get<bool>(),
+          "The capture's folder lists its other captures, not yet attached");
+  }
   const auto first = doc.describe()["active_capture"];
   const auto before_add = editor::layer_text(work);
   const std::string instance = "/RootNode/instances/inst_0123456789ABCDEF_0";
@@ -216,6 +257,7 @@ int main() {
     texture_resolution(root);
     linked_project(root);
     multiple_captures(root);
+    capture_folder(root);
     fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", root / "capture.usda");
     fs::copy_file(fs::path(FIXTURE_DIR) / "replacement.usda", root / "replacement.usda");
     const auto original = text(root / "capture.usda");

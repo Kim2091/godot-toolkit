@@ -43,6 +43,8 @@ private:
   void require_stage() const;
   void select_layer(const std::string& identifier);
   Json captures() const;
+  fs::path capture_directory() const;
+  void set_capture_directory(const fs::path& path);
   void select_capture(const fs::path& path, bool add);
   void edit_layer(const std::string& label, const pxr::SdfLayerHandle& layer, const std::function<void()>& operation, bool lights_only = false);
   bool is_light_edit(const Json& request) const;
