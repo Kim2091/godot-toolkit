@@ -214,9 +214,10 @@ Json fields_for(const UsdPrim& selected) {
   texture("inputs:diffuse_texture", "Albedo/Opacity Map", "Base Material");
   add("inputs:reflection_roughness_constant", "Roughness Amount", "Base Material", "float", 0.5f, 0, 1);
   texture("inputs:reflectionroughness_texture", "Roughness Map", "Base Material");
-  add("inputs:anisotropy_constant", "Anisotropy Amount", "Base Material", "float", 0.f, -1, 1)
-    ["tooltip"] = "Stretches highlights along the surface, like brushed metal. Negative values stretch them the other way.";
-  texture("inputs:anisotropy_texture", "Anisotropy Map", "Base Material");
+  // The MDL names this anisotropy_constant (with an anisotropy_texture), but RTX
+  // Remix's runtime reads inputs:anisotropy, from 0 to 1, and no map: author that.
+  add("inputs:anisotropy", "Anisotropy Amount", "Base Material", "float", 0.f, 0, 1)
+    ["tooltip"] = "Stretches highlights along the surface, like brushed metal. Remix and Remix Plus only; OpenRemix does not render it yet.";
   add("inputs:metallic_constant", "Metallic Amount", "Base Material", "float", 0.f, 0, 1);
   texture("inputs:metallic_texture", "Metallic Map", "Base Material");
   normal("Base Material");
