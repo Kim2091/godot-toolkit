@@ -632,7 +632,9 @@ private:
     info.emissiveIntensity = data.value("emissive_intensity", 0.f);
     info.emissiveColorConstant = vector3(data.value("emissive", Json::array({0, 0, 0})));
     // AperturePBR's sprite sheet: rows and columns of frames played at fps (0: still).
-    const auto sheet = data.value("sprite_sheet", Json::object());
+    // Not for OpenRemix yet: animated sheets cost it too much until it supports
+    // them properly, so its viewport shows the whole sheet still, as before.
+    const auto sheet = openremix_ ? Json::object() : data.value("sprite_sheet", Json::object());
     info.spriteSheetRow = uint8_t(std::clamp(sheet.value("rows", 1), 1, 255));
     info.spriteSheetCol = uint8_t(std::clamp(sheet.value("columns", 1), 1, 255));
     info.spriteSheetFps = uint8_t(std::clamp(sheet.value("fps", 0), 0, 255));
@@ -865,6 +867,10 @@ private:
       }
     }
 #ifdef REMIX_PLUS_API
+    // Remix Plus's remixapi_MaterialInfoSpriteSheetEXT (struct type 0x4E56000C), laid
+    // out here so the worker builds against headers that predate it; a runtime
+    // that predates it ignores it and animates every texture.
+    struct SpriteSheetExt { remixapi_StructType sType; void* pNext; remixapi_Bool emissionAnimatedOnly; } sprite_sheet{};
     // Remix Plus's own material extensions, each where the runtime reports it
     // (remixapi_Get*Version); a runtime without one would ignore or misread it.
     remixapi_MaterialInfoOpaqueAlbedoTintEXT albedo_tint{};
@@ -880,6 +886,10 @@ private:
       const auto chain = [&](auto& ext, remixapi_StructType type) {
         ext.sType = type; ext.pNext = info.pNext; info.pNext = &ext;
       };
+      if (plus.value("emission_animated_only", false)) {
+        sprite_sheet.emissionAnimatedOnly = 1;
+        chain(sprite_sheet, remixapi_StructType(0x4E56000C));
+      }
       if (const auto tint = plus.find("albedo_tint"); tint != plus.end() && tint->size() == 3 && available("remixapi_GetMaterialAlbedoTintVersion")) {
         albedo_tint.albedoTint = {finite((*tint)[0], 1, 0, 16), finite((*tint)[1], 1, 0, 16), finite((*tint)[2], 1, 0, 16)};
         chain(albedo_tint, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT);

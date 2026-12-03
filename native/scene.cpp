@@ -259,6 +259,7 @@ Json material_json(const UsdShadeMaterial& material, Json& warnings) {
             {"tint", triple(attribute(shader, "inputs:specular_metal_tint", GfVec3f(0.f)))}};
         break;
       }
+    plus["emission_animated_only"] = attribute(shader, "inputs:enable_emission_animated_only", false);
     plus["dlss_control_mask"] = {
         {"enabled", attribute(shader, "inputs:enable_dlss_control_mask", true)},
         {"intensity", attribute(shader, "inputs:dlss_control_mask_intensity", 1.0f)},
