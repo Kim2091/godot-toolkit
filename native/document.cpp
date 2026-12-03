@@ -184,7 +184,7 @@ void Document::open(const fs::path& requested) {
   edit_layer_ = target;
   stage_->SetEditTarget(edit_layer_);
   project_path_ = path;
-  undo_.clear(); redo_.clear(); saved_layers_.clear();
+  undo_.clear(); redo_.clear(); saved_layers_.clear(); retained_layers_.clear();
   for (auto layer : stage_->GetLayerStack(false)) saved_layers_[layer->GetIdentifier()] = layer_text(layer);
   ++revision_;
 }
@@ -373,8 +373,16 @@ Json Document::describe() const {
     if (prim.GetTypeName() == TfToken("OmniGraph"))
       warnings.push_back("Preserved without editing support: " + prim.GetPath().GetString());
   }
+  // Each layer's parent: the layer whose sublayer list names it.
+  std::map<std::string, std::string> parents;
+  for (auto layer : stage_->GetLayerStack(false))
+    for (const auto& path : layer->GetSubLayerPaths())
+      if (auto child = SdfLayer::FindOrOpenRelativeToLayer(layer, path))
+        parents.emplace(child->GetIdentifier(), layer->GetIdentifier());
   for (auto layer : stage_->GetLayerStack(false)) {
+    const auto parent = parents.find(layer->GetIdentifier());
     layers.push_back({{"id", layer->GetIdentifier()}, {"name", layer->GetDisplayName()},
+      {"parent", parent == parents.end() ? std::string() : parent->second}, {"path", layer->GetRealPath()},
       {"capture", is_capture(layer)}, {"workfile", layer_type(layer) == "workfile"}, {"editable", authorable(layer)},
       {"selected", layer == edit_layer_}});
   }
@@ -470,17 +478,104 @@ void Document::edit_layer(const std::string& label, const SdfLayerHandle& layer,
 
 void Document::undo() {
   if (undo_.empty()) return;
+  retain_layers();
   auto entry = undo_.back();
   if (!entry.layer->ImportFromString(entry.before)) throw std::runtime_error("Could not undo USD edit");
   undo_.pop_back(); redo_.push_back(entry); ++revision_;
   last_edit_lights_only_ = entry.lights_only;
+  keep_edit_target();
 }
 void Document::redo() {
   if (redo_.empty()) return;
+  retain_layers();
   auto entry = redo_.back();
   if (!entry.layer->ImportFromString(entry.after)) throw std::runtime_error("Could not redo USD edit");
   redo_.pop_back(); undo_.push_back(entry); ++revision_;
   last_edit_lights_only_ = entry.lights_only;
+  keep_edit_target();
+}
+
+void Document::retain_layers() {
+  for (auto layer : stage_->GetLayerStack(false)) retained_layers_.insert(layer);
+}
+
+// An undone sublayer leaves the stack: author into the first remaining mod layer.
+void Document::keep_edit_target() {
+  const auto stack = stage_->GetLayerStack(false);
+  if (std::find(stack.begin(), stack.end(), edit_layer_) != stack.end()) return;
+  for (auto layer : stack)
+    if (authorable(layer)) { edit_layer_ = layer; stage_->SetEditTarget(layer); return; }
+}
+
+SdfLayerHandle Document::stack_layer(const std::string& identifier) const {
+  for (auto layer : stage_->GetLayerStack(false))
+    if (layer->GetIdentifier() == identifier) return layer;
+  throw std::runtime_error("Layer is not in this project");
+}
+
+void Document::insert_sublayer(const SdfLayerHandle& parent, const SdfLayerHandle& child, const std::string& label) {
+  if (!authorable(parent)) throw std::runtime_error("Sublayers go into a mod layer, not the project file or a capture");
+  for (auto layer : stage_->GetLayerStack(false))
+    if (layer == child) throw std::runtime_error(child->GetDisplayName() + " is already in this project");
+  if (is_capture(child)) throw std::runtime_error("A capture cannot be a mod sublayer");
+  // A layer that sublayers the parent would compose it twice.
+  for (const auto& path : child->GetSubLayerPaths())
+    if (SdfLayer::FindOrOpenRelativeToLayer(child, path) == parent)
+      throw std::runtime_error(child->GetDisplayName() + " already sublayers " + parent->GetDisplayName());
+  auto relative = fs::relative(fs::path(child->GetRealPath()), fs::path(parent->GetRealPath()).parent_path()).generic_string();
+  if (relative.rfind("../", 0) != 0) relative = "./" + relative;
+  // Strongest first, as the Toolkit inserts a new layer.
+  edit_layer(label, parent, [&] { parent->InsertSubLayerPath(relative, 0); });
+  edit_layer_ = child; stage_->SetEditTarget(child);
+}
+
+void Document::create_sublayer(const std::string& parent_id, const fs::path& path) {
+  require_stage();
+  auto parent = stack_layer(parent_id);
+  if (!authorable(parent)) throw std::runtime_error("Sublayers go into a mod layer, not the project file or a capture");
+  auto absolute = fs::absolute(path.is_absolute() ? path : fs::path(parent->GetRealPath()).parent_path() / path);
+  if (absolute.extension() != ".usda") absolute += ".usda";
+  if (fs::exists(absolute)) throw std::runtime_error("A file named " + absolute.filename().string() + " already exists; add it as an existing layer instead");
+  fs::create_directories(absolute.parent_path());
+  auto layer = SdfLayer::CreateNew(absolute.string());
+  if (!layer) throw std::runtime_error("Could not create layer " + absolute.string());
+  replacement_metadata(layer, stage_);
+  if (!layer->Save()) throw std::runtime_error("Could not save layer " + absolute.string());
+  saved_layers_[layer->GetIdentifier()] = layer_text(layer);
+  retained_layers_.insert(layer);
+  insert_sublayer(parent, layer, "Add layer " + layer->GetDisplayName());
+}
+
+void Document::add_sublayer(const std::string& parent_id, const fs::path& path) {
+  require_stage();
+  auto parent = stack_layer(parent_id);
+  const auto absolute = fs::absolute(path.is_absolute() ? path : fs::path(parent->GetRealPath()).parent_path() / path);
+  if (!fs::is_regular_file(absolute)) throw std::runtime_error("Layer file does not exist: " + absolute.string());
+  auto layer = SdfLayer::FindOrOpen(absolute.string());
+  if (!layer) throw std::runtime_error("Could not open " + absolute.string() + " as USD");
+  if (layer_type(layer) == "workfile") throw std::runtime_error("A project file cannot be a mod sublayer");
+  if (!saved_layers_.count(layer->GetIdentifier())) saved_layers_[layer->GetIdentifier()] = layer_text(layer);
+  retained_layers_.insert(layer);
+  insert_sublayer(parent, layer, "Add layer " + layer->GetDisplayName());
+}
+
+void Document::remove_sublayer(const std::string& identifier) {
+  require_stage();
+  auto child = stack_layer(identifier);
+  retain_layers();
+  for (auto parent : stage_->GetLayerStack(false)) {
+    const auto paths = parent->GetSubLayerPaths();
+    for (size_t i = 0; i < paths.size(); ++i) {
+      if (SdfLayer::FindOrOpenRelativeToLayer(parent, paths[i]) != child) continue;
+      // The project's own mod layers belong to the workfile, which is not edited here.
+      if (!authorable(parent)) throw std::runtime_error(child->GetDisplayName() + " is the project's mod layer; only its sublayers can be removed");
+      edit_layer("Remove layer " + child->GetDisplayName(), parent, [&] { parent->RemoveSubLayerPath(int(i)); });
+      keep_edit_target();
+      if (edit_layer_ == child) { edit_layer_ = parent; stage_->SetEditTarget(parent); }
+      return;
+    }
+  }
+  throw std::runtime_error("Layer is not a sublayer");
 }
 
 void Document::select_layer(const std::string& identifier) {
@@ -1186,6 +1281,9 @@ Json Document::dispatch(const Json& request) {
   else if (op == "add_capture") select_capture(required(request, "path"), true);
   else if (op == "select_capture") select_capture(required(request, "path"), false);
   else if (op == "set_capture_directory") set_capture_directory(required(request, "path"));
+  else if (op == "create_sublayer") create_sublayer(required(request, "parent"), required(request, "path"));
+  else if (op == "add_sublayer") add_sublayer(required(request, "parent"), required(request, "path"));
+  else if (op == "remove_sublayer") remove_sublayer(required(request, "layer"));
   else if (op == "save") save();
   else if (op == "package") package(required(request, "path"));
   else if (op == "game_link_status" || op == "game_link" || op == "game_sync" || op == "game_unlink") return game_link(request);

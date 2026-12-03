@@ -38,7 +38,10 @@ var selection := ""
 var tree: Tree
 var assets: Control
 var inspector: VBoxContainer
-var layer_picker: OptionButton
+var layer_tree: Tree
+var layer_new_button: Button
+var layer_add_button: Button
+var layer_remove_button: Button
 var capture_list: ItemList
 var capture_folder_label: Label
 var capture_folder_button: Button
@@ -179,9 +182,24 @@ func _build_ui() -> void:
 	var workspace := HSplitContainer.new()
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	authoring_area.add_child(workspace)
+	# Captures, Scene and Layers, each resizable by dragging the bars between them.
+	var left_split := VSplitContainer.new()
+	left_split.custom_minimum_size.x = 210
+	workspace.add_child(left_split)
 	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 210
-	workspace.add_child(left)
+	left.custom_minimum_size.y = 90
+	left_split.add_child(left)
+	var lower_split := VSplitContainer.new()
+	lower_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_split.add_child(lower_split)
+	var scene_box := VBoxContainer.new()
+	scene_box.custom_minimum_size.y = 80
+	scene_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lower_split.add_child(scene_box)
+	var layer_box := VBoxContainer.new()
+	layer_box.custom_minimum_size.y = 90
+	lower_split.add_child(layer_box)
+	_restore_splits({"captures": left_split, "layers": lower_split})
 	var capture_tools := HBoxContainer.new()
 	left.add_child(capture_tools)
 	_label("CAPTURE", capture_tools, 12).size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -194,25 +212,40 @@ func _build_ui() -> void:
 	capture_folder_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	# Every capture in the folder, as the RTX Remix Toolkit lists them: select one to load it.
 	capture_list = ItemList.new()
-	capture_list.custom_minimum_size.y = 130
+	capture_list.custom_minimum_size.y = 60
+	capture_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	capture_list.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	capture_list.item_selected.connect(func(index: int):
 		if not refreshing:
 			var entry: Dictionary = capture_list.get_item_metadata(index)
 			_change_capture(entry.id, not entry.get("attached", true)))
 	left.add_child(capture_list)
-	_label("SCENE", left)
+	_label("SCENE", scene_box)
 	tree = Tree.new()
 	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tree.hide_root = true
 	tree.item_selected.connect(_tree_selected)
-	left.add_child(tree)
-	_label("AUTHORING LAYER", left, 12)
-	layer_picker = OptionButton.new()
-	left.add_child(layer_picker)
-	layer_picker.item_selected.connect(func(index: int):
-		if not refreshing:
-			_command({"op": "select_layer", "layer": layer_picker.get_item_metadata(index)}))
+	scene_box.add_child(tree)
+	# The mod layers, as the RTX Remix Toolkit's layer panel shows them: mod.usda and
+	# the sublayers it composes. The selected layer takes edits (the authoring layer).
+	var layer_tools := HBoxContainer.new()
+	layer_box.add_child(layer_tools)
+	_label("LAYERS", layer_tools, 12).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layer_new_button = _button("New", _new_layer, layer_tools)
+	layer_new_button.tooltip_text = "Create a .usda layer under the selected layer"
+	layer_add_button = _button("Add…", _add_layer, layer_tools)
+	layer_add_button.tooltip_text = "Add an existing .usda file under the selected layer"
+	layer_remove_button = _button("Remove", _remove_layer, layer_tools)
+	layer_remove_button.tooltip_text = "Remove the selected layer from the project. The file is kept."
+	for button in [layer_new_button, layer_add_button, layer_remove_button]: button.disabled = true
+	layer_tree = Tree.new()
+	layer_tree.hide_root = true
+	layer_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layer_tree.custom_minimum_size.y = 50
+	layer_tree.item_selected.connect(func():
+		if not refreshing and layer_tree.get_selected() != null:
+			_command({"op": "select_layer", "layer": layer_tree.get_selected().get_metadata(0)}))
+	layer_box.add_child(layer_tree)
 	var center_right := HSplitContainer.new()
 	center_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	workspace.add_child(center_right)
@@ -418,17 +451,7 @@ func _refresh(scene_changed := true, lights_only := false) -> void:
 	# Inactive USD prims can still resolve by path, but are absent from the tree.
 	if not selection.is_empty() and not entries.has(selection):
 		selection = ""; library_selection = ""
-	layer_picker.clear()
-	# Only replacement layers can take edits: the project file and captures are not offered.
-	for layer in state.get("layers", []):
-		if not layer.editable:
-			continue
-		layer_picker.add_item(layer.name)
-		var i := layer_picker.item_count - 1
-		layer_picker.set_item_metadata(i, layer.id)
-		layer_picker.set_item_tooltip(i, layer.id)
-		if layer.selected:
-			layer_picker.select(i)
+	_refresh_layers()
 	refreshing = false
 	_refresh_assets()
 	if library_selection.is_empty():
@@ -573,6 +596,80 @@ func _choose_open() -> void:
 
 func _open_project(path: String) -> void:
 	_command({"op": "open", "path": path})
+
+# Where the user left the panel dividers, kept between sessions.
+const LAYOUT_PATH := "user://layout.json"
+
+func _restore_splits(splits: Dictionary) -> void:
+	var saved = JSON.parse_string(FileAccess.get_file_as_string(LAYOUT_PATH)) if FileAccess.file_exists(LAYOUT_PATH) else null
+	for key in splits:
+		var split: SplitContainer = splits[key]
+		if saved is Dictionary and saved.get(key) is float:
+			split.split_offset = int(saved[key])
+		split.drag_ended.connect(func():
+			var layout = JSON.parse_string(FileAccess.get_file_as_string(LAYOUT_PATH)) if FileAccess.file_exists(LAYOUT_PATH) else {}
+			if not layout is Dictionary: layout = {}
+			layout[key] = split.split_offset
+			var file := FileAccess.open(LAYOUT_PATH, FileAccess.WRITE)
+			if file != null: file.store_string(JSON.stringify(layout)))
+
+func _refresh_layers() -> void:
+	# Only layers that take edits are shown: the project file and captures are not.
+	layer_tree.clear()
+	var root_item := layer_tree.create_item()
+	var layers: Array = state.get("layers", []).filter(func(layer: Dictionary): return layer.editable)
+	var items := {}
+	var selected_layer: Dictionary = {}
+	# The stack lists parents before their sublayers, strongest first.
+	for layer in layers:
+		var parent: TreeItem = items.get(layer.get("parent", ""), root_item)
+		var item := layer_tree.create_item(parent)
+		item.set_text(0, layer.name)
+		item.set_metadata(0, layer.id)
+		item.set_tooltip_text(0, String(layer.get("path", layer.id)) + ("\nAuthoring layer: edits go here." if layer.selected else "\nSelect to author into this layer."))
+		items[layer.id] = item
+		if layer.selected:
+			item.select(0)
+			item.set_custom_color(0, Color("70d9c0"))
+			selected_layer = layer
+	var open: bool = state.get("open", false)
+	layer_new_button.disabled = not open or selected_layer.is_empty()
+	layer_add_button.disabled = layer_new_button.disabled
+	# A project's own mod layers belong to the workfile: only sublayers are removed here.
+	layer_remove_button.disabled = selected_layer.is_empty() or not items.has(selected_layer.get("parent", ""))
+
+func _selected_layer() -> Dictionary:
+	for layer in state.get("layers", []):
+		if layer.selected: return layer
+	return {}
+
+func _new_layer() -> void:
+	var parent := _selected_layer()
+	if parent.is_empty(): return
+	inspector._finish_editing()
+	var picker := _dialog(FileDialog.FILE_MODE_SAVE_FILE, "New layer under " + String(parent.name), ["*.usda ; USD layers"], func(path: String):
+		_command({"op": "create_sublayer", "parent": parent.id, "path": path}))
+	if picker != null: picker.current_dir = String(parent.get("path", "")).get_base_dir()
+
+func _add_layer() -> void:
+	var parent := _selected_layer()
+	if parent.is_empty(): return
+	inspector._finish_editing()
+	var picker := _dialog(FileDialog.FILE_MODE_OPEN_FILE, "Add layer under " + String(parent.name), ["*.usda,*.usd,*.usdc ; USD layers"], func(path: String):
+		_command({"op": "add_sublayer", "parent": parent.id, "path": path}))
+	if picker != null: picker.current_dir = String(parent.get("path", "")).get_base_dir()
+
+func _remove_layer() -> void:
+	var layer := _selected_layer()
+	if layer.is_empty(): return
+	inspector._finish_editing()
+	var confirm := ConfirmationDialog.new()
+	confirm.title = "Remove layer"
+	confirm.dialog_text = "Remove %s and its sublayers from the project? The files stay on disk, and Undo restores it." % layer.name
+	add_child(confirm)
+	confirm.confirmed.connect(func(): _command({"op": "remove_sublayer", "layer": layer.id}); confirm.queue_free())
+	confirm.canceled.connect(confirm.queue_free)
+	confirm.popup_centered()
 
 func _refresh_captures() -> void:
 	capture_list.clear()

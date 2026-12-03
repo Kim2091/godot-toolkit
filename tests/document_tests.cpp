@@ -154,6 +154,58 @@ void capture_folder(const fs::path& root) {
   check(fs::path(doc.describe()["capture_directory"].get<std::string>()) == fs::weakly_canonical(game),
         "Setting the capture folder can be undone");
 }
+// Mod sublayers: new and existing .usda files composed under mod.usda, edited,
+// undone and removed, as the RTX Remix Toolkit's layer panel does.
+void mod_sublayers(const fs::path& root) {
+  editor::Document doc;
+  fs::create_directories(root / "layers");
+  fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", root / "layers/capture.usda");
+  doc.create(root / "layers/capture.usda", root / "layers/project/project.usda");
+  auto layer_named = [&](const std::string& name) {
+    const auto described = doc.describe();
+    for (const auto& layer : described["layers"]) if (layer["name"] == name) return layer;
+    return Json();
+  };
+  const auto mod = layer_named("mod.usda");
+  check(mod["parent"] != "" && !layer_named("project.usda")["editable"].get<bool>(), "mod.usda is the project file's sublayer");
+  doc.dispatch({{"op", "create_sublayer"}, {"parent", mod["id"]}, {"path", "lights"}});
+  const auto lights = layer_named("lights.usda");
+  check(fs::is_regular_file(root / "layers/project/lights.usda"), "A new layer is written beside its parent, as .usda");
+  check(lights["parent"] == mod["id"] && lights["selected"].get<bool>() && lights["editable"].get<bool>(),
+        "A new layer is mod.usda's sublayer and becomes the authoring layer");
+  doc.dispatch({{"op", "add_light"}, {"type", "SphereLight"}});
+  check(!editor::layer_text(SdfLayer::Find((root / "layers/project/lights.usda").string())).empty() &&
+          editor::layer_text(SdfLayer::Find((root / "layers/project/lights.usda").string())).find("SphereLight") != std::string::npos,
+        "Edits go into the selected sublayer");
+  doc.undo(); doc.undo();
+  check(layer_named("lights.usda").is_null() && layer_named("mod.usda")["selected"].get<bool>(),
+        "Undoing the new layer leaves the stack and authors into mod.usda again");
+  doc.redo();
+  check(!layer_named("lights.usda").is_null(), "Redo restores the sublayer");
+  auto existing = SdfLayer::CreateNew((root / "layers/shared.usda").string()); existing->Save();
+  doc.dispatch({{"op", "add_sublayer"}, {"parent", layer_named("lights.usda")["id"]}, {"path", (root / "layers/shared.usda").string()}});
+  check(layer_named("shared.usda")["parent"] == layer_named("lights.usda")["id"], "Existing layers nest under any mod layer");
+  rejects([&] { doc.dispatch({{"op", "add_sublayer"}, {"parent", mod["id"]}, {"path", (root / "layers/shared.usda").string()}}); },
+          "A layer already in the project must not compose twice");
+  rejects([&] { doc.dispatch({{"op", "add_sublayer"}, {"parent", mod["id"]}, {"path", (root / "layers/capture.usda").string()}}); },
+          "A capture must not become a mod sublayer");
+  rejects([&] { doc.dispatch({{"op", "create_sublayer"}, {"parent", layer_named("project.usda")["id"]}, {"path", "x"}}); },
+          "The project file takes no new layers");
+  check(!fs::exists(root / "layers/project/x.usda"), "A rejected new layer must not leave a file");
+  rejects([&] { doc.dispatch({{"op", "remove_sublayer"}, {"layer", mod["id"]}}); }, "mod.usda itself cannot be removed");
+  doc.dispatch({{"op", "remove_sublayer"}, {"layer", layer_named("lights.usda")["id"]}});
+  check(layer_named("lights.usda").is_null() && layer_named("shared.usda").is_null() && layer_named("mod.usda")["selected"].get<bool>() &&
+          fs::is_regular_file(root / "layers/project/lights.usda"),
+        "Removing a layer drops it and its sublayers from the project, keeping the file");
+  doc.undo();
+  doc.save();
+  editor::Document reopened;
+  reopened.open(root / "layers/project/project.usda");
+  bool found = false;
+  const auto reopened_layers = reopened.describe()["layers"];
+  for (const auto& layer : reopened_layers) found = found || layer["name"] == "shared.usda";
+  check(found, "Sublayers survive save and reopen");
+}
 void multiple_captures(const fs::path& root) {
   const auto directory = root / "captures";
   fs::create_directories(directory);
@@ -258,6 +310,7 @@ int main() {
     linked_project(root);
     multiple_captures(root);
     capture_folder(root);
+    mod_sublayers(root);
     fs::copy_file(fs::path(FIXTURE_DIR) / "capture.usda", root / "capture.usda");
     fs::copy_file(fs::path(FIXTURE_DIR) / "replacement.usda", root / "replacement.usda");
     const auto original = text(root / "capture.usda");
