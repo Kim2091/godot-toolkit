@@ -69,7 +69,9 @@ Json fields_for(const UsdPrim& selected) {
       ["tooltip"] = "Render blended surfaces as cutouts using Remix's global cutout threshold.";
   }
   if (UsdLuxLightAPI(selected)) {
-    add("inputs:color", "Color", "Light", "color3f", {1, 1, 1}, 0, 1, "color");
+    // Captured lights keep their brightness in their colour (Remix captures author
+    // values in the hundreds): an HDR colour, not 0..1.
+    add("inputs:color", "Color", "Light", "color3f", {1, 1, 1}, 0, 65504, "color");
     add("inputs:intensity", "Radiance", "Light", "float", 1.f);
     add("inputs:exposure", "Exposure (stops)", "Light", "float", 0.f, -100, 100);
     add("inputs:enableColorTemperature", "Use color temperature", "Light", "bool", false, 0, 1, "bool");
@@ -468,8 +470,10 @@ void Document::set_authoring_property(const Json& request, bool reset) {
     if (std::find(choices.begin(), choices.end(), value) == choices.end()) throw std::runtime_error("Invalid choice");
   } else if (control == "color") {
     if (!value.is_array() || value.size() != 3) throw std::runtime_error("Expected RGB color");
-    for (auto& component : value) if (!component.is_number() || !std::isfinite(component.get<double>()) || component.get<double>() < 0 || component.get<double>() > 1)
-      throw std::runtime_error("Color components must be between zero and one");
+    const double maximum = field["max"].get<double>();
+    for (auto& component : value) if (!component.is_number() || !std::isfinite(component.get<double>()) || component.get<double>() < 0 || component.get<double>() > maximum)
+      throw std::runtime_error(maximum == 1 ? "Color components must be between zero and one"
+                                            : "Color components must be between zero and " + std::to_string(int(maximum)));
   } else if (control == "bool" && !value.is_boolean()) throw std::runtime_error("Expected a checkbox value");
   else if (control == "vector") {
     if (!value.is_array() || value.size() != field["default"].size()) throw std::runtime_error("Expected " + std::to_string(field["default"].size()) + " values");

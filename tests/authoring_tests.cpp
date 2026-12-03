@@ -62,6 +62,16 @@ int main() {
     set(shader, "inputs:clear_coat_weight", 0.75);
     check(std::abs(field(doc, shader, "inputs:clear_coat_weight")["value"].get<float>() - 0.75f) < 0.001, "Clear coat weight is authorable");
     check(field(doc, shader, "inputs:anisotropy")["property"] == "inputs:anisotropy", "Anisotropy authors the runtime's input name");
+    // Captured lights keep their brightness in their colour: a light colour is HDR,
+    // and a material colour is still 0..1.
+    {
+      const auto hdr = doc.dispatch({{"op", "add_light"}, {"type", "SphereLight"}})["selection"].get<std::string>();
+      set(hdr, "inputs:color", Json::array({58.8, 27.0, 14.7}));
+      check(std::abs(field(doc, hdr, "inputs:color")["value"][0].get<float>() - 58.8f) < 1e-3f, "A light colour above one is authored");
+      bool rejected = false;
+      try { set(shader, "inputs:diffuse_color_constant", Json::array({2.0, 0.5, 0.5})); } catch (const std::exception&) { rejected = true; }
+      check(rejected, "A material colour above one is refused");
+    }
     // Sprite sheets, displacement and Remix Plus inputs reach the material the viewport submits.
     set(shader, "inputs:sprite_sheet_rows", 4);
     set(shader, "inputs:sprite_sheet_cols", 2);
