@@ -4,6 +4,7 @@
 #include <cmath>
 #include <algorithm>
 #include <set>
+#include <tuple>
 #include <pxr/usd/sdf/schema.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usdGeom/imageable.h>
@@ -187,6 +188,13 @@ Json fields_for(const UsdPrim& selected) {
       choices(wrap, {0, 1, 2, 3}, {"Clamp", "Repeat", "Mirrored Repeat", "Clip"});
     }
   };
+  // OpenRemix's material extensions as openremix:* attributes (its
+  // docs/features/usd-material-extensions.md); other runtimes ignore them.
+  auto only = [&](Json& field, const char* tooltip) -> Json& {
+    field["tooltip"] = std::string(tooltip) + " OpenRemix only.";
+    field["openremix"] = true;
+    return field;
+  };
   if (glass) {
     add("inputs:ior_constant", "Index of Refraction", "Specular", "float", 1.3f, 1, 3);
     toggle("inputs:thin_walled", "Thin-walled", "Specular")
@@ -207,6 +215,15 @@ Json fields_for(const UsdPrim& selected) {
     shared();
     filtering();
     normal("Normal");
+    only(add("openremix:fog:start", "Fog Start", "Water Fog", "float", 0.f, 0, 1e6),
+         "Depth inside the body, in world units, where what lies behind starts fading into its colour. Needs thin-walled off and a measurement distance.");
+    only(add("openremix:fog:end", "Fog End", "Water Fog", "float", 0.f, 0, 1e6),
+         "Depth, in world units, where what lies behind has faded wholly into the body's colour, as Source's water fog. Zero: no fog.");
+    only(add("openremix:fog:refractTint", "Refraction Tint", "Water Fog", "color3f", {1, 1, 1}, 0, 1, "color"),
+         "Multiplies what is seen through the surface.");
+    auto& scroll = only(add("openremix:transmittance:scroll", "Transmittance Scroll", "Volume", "float2", {0, 0}, -65504, 65504, "vector"),
+         "Scrolls the transmittance map, in UV units per second. Needs thin-walled on with a thickness.");
+    scroll["axes"] = {"U", "V"};
     return fields;
   }
   add("inputs:diffuse_color_constant", "Albedo Color", "Base Material", "color3f", {0.7, 0.7, 0.7}, 0, 1, "color");
@@ -277,6 +294,50 @@ Json fields_for(const UsdPrim& selected) {
     ["tooltip"] = "A particle that takes the sky's ambient light, like smoke or dust outdoors. Remix Plus.";
   texture("inputs:secondary_texture", "Secondary Texture", "Particles")
     ["tooltip"] = "The second texture blended in when Remix bakes terrain. Remix Plus.";
+  only(add("openremix:metal:color", "Metal Color", "Base Material", "color3f", {1, 1, 1}, 0, 1, "color"),
+       "The colour metal reflects, in place of the albedo, which its diffuse keeps: dark textures can read as chrome.");
+  only(add("openremix:roughness:blurLod", "Roughness Blur", "Base Material", "float", 0.f, 0, 15),
+       "Softens sharp edges in the roughness map over about 2^value texels.");
+  for (const char* map : {"roughness", "metallic"}) {
+    const std::string base = std::string("openremix:remap:") + map + ":";
+    const std::string title = std::string(map) == "roughness" ? "Roughness" : "Metallic";
+    auto& channel = add((base + "channel").c_str(), (title + " Channel").c_str(), "Map Remap", "int", 0);
+    choices(channel, {0, 1, 2, 3}, {"Red", "Green", "Blue", "Alpha"});
+    only(channel, ("The " + std::string(map) + " map channel to read, so a game's own masks serve unconverted.").c_str());
+    only(add((base + "invert").c_str(), (title + " Invert").c_str(), "Map Remap", "bool", false, 0, 1, "bool"), "Use 1 - the channel.");
+    auto& curve = add((base + "curve").c_str(), (title + " Curve").c_str(), "Map Remap", "int", 0);
+    choices(curve, {0, 1}, {"Linear", "Blinn-Phong exponent"});
+    only(curve, "Linear: bias + scale * x. Blinn-Phong: the value is a specular exponent, converted to roughness.");
+    only(add((base + "exponent").c_str(), (title + " Exponent").c_str(), "Map Remap", "float", 1.f, 0, 15), "The channel is raised to this power first.");
+    only(add((base + "bias").c_str(), (title + " Bias").c_str(), "Map Remap", "float", 0.f, -100, 100), "Added after scaling.");
+    only(add((base + "scale").c_str(), (title + " Scale").c_str(), "Map Remap", "float", 1.f, -100, 100), "Multiplies the channel.");
+  }
+  only(add("openremix:paint:finish", "Paint Finish", "Paint & Highlights", "bool", false, 0, 1, "bool"),
+       "As multiplicative paint (a decal), where it covers, its receiver takes this material's roughness and metalness, as under a wet film.");
+  only(add("openremix:directSpecular", "Direct Highlights", "Paint & Highlights", "bool", true, 0, 1, "bool"),
+       "Off: no highlights from direct lights in Forward+, keeping normal maps and reflections.");
+  only(texture("openremix:blendModulation:mask", "Mask", "Blend Modulation"),
+       "Breaks up a blended sheet's edge as the mask's red (width) and green (position) have it, as Source's blend modulation. Not with a thin film or a gradient map.");
+  auto& u_row = only(add("openremix:blendModulation:uRow", "Mask U Row", "Blend Modulation", "float3", {1, 0, 0}, -65504, 65504, "vector"),
+       "The mask's U coordinate from the mesh UVs: (u, v, 1) dot this row.");
+  u_row["axes"] = {"u", "v", "offset"};
+  auto& v_row = only(add("openremix:blendModulation:vRow", "Mask V Row", "Blend Modulation", "float3", {0, 1, 0}, -65504, 65504, "vector"),
+       "The mask's V coordinate from the mesh UVs: (u, v, 1) dot this row.");
+  v_row["axes"] = {"u", "v", "offset"};
+  only(texture("openremix:gradient:texture", "Gradient", "Gradient Map"),
+       "Colours the albedo from rows of this gradient by the albedo's alpha (luminance) and blue (skin or cloth), as Left 4 Dead 2's infected. Not with a thin film.");
+  only(texture("openremix:gradient:detailTexture", "Grime Detail", "Gradient Map"), "Detail shown where the albedo's sprite masks grime.");
+  only(texture("openremix:gradient:burnTexture", "Burn", "Gradient Map"), "A burnt look blended in by the burn strength.");
+  only(add("openremix:gradient:skinRow", "Skin Row", "Gradient Map", "float", 0.25f, -65504, 65504), "The gradient row skin is coloured from.");
+  only(add("openremix:gradient:clothRow", "Cloth Row", "Gradient Map", "float", 0.75f, -65504, 65504), "The gradient row cloth is coloured from.");
+  for (auto [name, label, x, y] : {std::tuple{"spriteOffset", "Sprite Offset", 0.0, 0.0}, std::tuple{"detailU", "Detail U", 1.0, 0.0},
+                                   std::tuple{"detailV", "Detail V", 0.0, 1.0}, std::tuple{"bloodRange", "Blood Range", 0.0, 1.0}}) {
+    auto& pair = only(add((std::string("openremix:gradient:") + name).c_str(), label, "Gradient Map", "float2", {x, y}, -65504, 65504, "vector"),
+                      std::string(name) == "bloodRange" ? "Where the blood mask fades in; must rise." : "Sprite and detail coordinates.");
+    pair["axes"] = {"X", "Y"};
+  }
+  only(add("openremix:gradient:bloodColor", "Blood Color", "Gradient Map", "color3f", {0.5, 0, 0}, 0, 1, "color"), "The colour blood multiplies in.");
+  only(add("openremix:gradient:burnStrength", "Burn Strength", "Gradient Map", "float", 0.f, 0, 1), "How much of the burn texture shows.");
   toggle("inputs:use_legacy_alpha_state", "Use Legacy Alpha State", "Alpha Blending", true)
     ["tooltip"] = "Use each captured instance's alpha test and blend settings. Disable to override them with this material.";
   toggle("inputs:blend_enabled", "Blend Enabled", "Alpha Blending")["disabled_by"] = "inputs:use_legacy_alpha_state";

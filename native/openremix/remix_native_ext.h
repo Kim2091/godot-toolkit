@@ -372,3 +372,98 @@ typedef struct remixapi_MaterialSubsurfaceWeightEXT {
   const void *pNext;
   float weight;
 } remixapi_MaterialSubsurfaceWeightEXT;
+
+// Material extensions read from openremix:* USD attributes (OpenRemix
+// docs/features/usd-material-extensions.md). Copied from OpenRemix's
+// remix_native_ext.h, which needs its own remix_c.h for the rest.
+#ifndef REMIXAPI_STRUCT_TYPE_MATERIAL_METAL_COLOR_EXT
+#define REMIXAPI_STRUCT_TYPE_MATERIAL_METAL_COLOR_EXT ((remixapi_StructType)0x7fff1023)
+#endif
+typedef struct remixapi_MaterialMetalColorEXT {
+  remixapi_StructType sType;
+  const void *pNext;
+  remixapi_Float3D color;
+} remixapi_MaterialMetalColorEXT;
+typedef struct remixapi_MaterialPbrChannelEXT {
+  uint32_t channel; // 0 red, 1 green, 2 blue, 3 alpha
+  remixapi_Bool invert;
+  uint32_t curve;
+  float exponent, bias, scale;
+} remixapi_MaterialPbrChannelEXT;
+#ifndef REMIXAPI_STRUCT_TYPE_MATERIAL_PBR_REMAP_EXT
+#define REMIXAPI_STRUCT_TYPE_MATERIAL_PBR_REMAP_EXT ((remixapi_StructType)0x7fff101a)
+#endif
+typedef struct remixapi_MaterialPbrRemapEXT {
+  remixapi_StructType sType;
+  const void *pNext;
+  remixapi_MaterialPbrChannelEXT roughness, metallic;
+} remixapi_MaterialPbrRemapEXT;
+#ifndef REMIXAPI_STRUCT_TYPE_MATERIAL_PBR_BLUR_EXT
+#define REMIXAPI_STRUCT_TYPE_MATERIAL_PBR_BLUR_EXT ((remixapi_StructType)0x7fff1024)
+#endif
+typedef struct remixapi_MaterialPbrBlurEXT {
+  remixapi_StructType sType;
+  const void *pNext;
+  float roughnessMinimumLod;
+} remixapi_MaterialPbrBlurEXT;
+#ifndef REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_PAINT_FINISH_EXT
+#define REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_PAINT_FINISH_EXT ((remixapi_StructType)0x7fff1079)
+#endif
+typedef struct remixapi_MaterialInfoPaintFinishEXT {
+  remixapi_StructType sType;
+  const void *pNext;
+  remixapi_Bool enabled;
+} remixapi_MaterialInfoPaintFinishEXT;
+#ifndef REMIXAPI_STRUCT_TYPE_MATERIAL_DIRECT_SPECULAR_EXT
+#define REMIXAPI_STRUCT_TYPE_MATERIAL_DIRECT_SPECULAR_EXT ((remixapi_StructType)0x7fff1077)
+#endif
+typedef struct remixapi_MaterialDirectSpecularEXT {
+  remixapi_StructType sType;
+  const void *pNext;
+  remixapi_Bool enabled;
+} remixapi_MaterialDirectSpecularEXT;
+#ifndef REMIXAPI_STRUCT_TYPE_MATERIAL_GRADIENT_MAP_EXT
+#define REMIXAPI_STRUCT_TYPE_MATERIAL_GRADIENT_MAP_EXT ((remixapi_StructType)0x7fff1027)
+#endif
+typedef struct remixapi_MaterialGradientMapEXT {
+  remixapi_StructType sType;
+  const void *pNext;
+  remixapi_Path gradientTexture;
+  remixapi_Path detailTexture;
+  float skinRow;
+  float clothRow;
+  float spriteOffset[2];
+  float detailU[2];
+  float detailV[2];
+  remixapi_Float3D bloodColor;
+  float bloodRange[2];
+  remixapi_Path burnTexture;
+  float burnStrength;
+} remixapi_MaterialGradientMapEXT;
+#ifndef REMIXAPI_STRUCT_TYPE_MATERIAL_BLEND_MODULATION_EXT
+#define REMIXAPI_STRUCT_TYPE_MATERIAL_BLEND_MODULATION_EXT ((remixapi_StructType)0x7fff1034)
+#endif
+typedef struct remixapi_MaterialBlendModulationEXT {
+  remixapi_StructType sType;
+  const void *pNext;
+  remixapi_Path maskTexture;
+  float transform[2][3];
+} remixapi_MaterialBlendModulationEXT;
+#ifndef REMIXAPI_STRUCT_TYPE_MATERIAL_TRANSLUCENT_FOG_EXT
+#define REMIXAPI_STRUCT_TYPE_MATERIAL_TRANSLUCENT_FOG_EXT ((remixapi_StructType)0x7fff1035)
+#endif
+typedef struct remixapi_MaterialTranslucentFogEXT {
+  remixapi_StructType sType;
+  const void *pNext;
+  float fogEnd;
+  remixapi_Float3D refractTint;
+  float fogStart;
+} remixapi_MaterialTranslucentFogEXT;
+#ifndef REMIXAPI_STRUCT_TYPE_MATERIAL_TRANSMITTANCE_SCROLL_EXT
+#define REMIXAPI_STRUCT_TYPE_MATERIAL_TRANSMITTANCE_SCROLL_EXT ((remixapi_StructType)0x7fff1070)
+#endif
+typedef struct remixapi_MaterialTransmittanceScrollEXT {
+  remixapi_StructType sType;
+  const void *pNext;
+  float rate[2];
+} remixapi_MaterialTransmittanceScrollEXT;

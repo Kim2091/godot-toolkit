@@ -62,6 +62,15 @@ int main() {
     set(shader, "inputs:clear_coat_weight", 0.75);
     check(std::abs(field(doc, shader, "inputs:clear_coat_weight")["value"].get<float>() - 0.75f) < 0.001, "Clear coat weight is authorable");
     check(field(doc, shader, "inputs:anisotropy")["property"] == "inputs:anisotropy", "Anisotropy authors the runtime's input name");
+    // OpenRemix's extensions as openremix:* attributes reach the material JSON the viewport submits.
+    set(shader, "openremix:metal:color", Json::array({0.9, 0.8, 0.5}));
+    set(shader, "openremix:remap:roughness:channel", 3);
+    set(shader, "openremix:directSpecular", false);
+    {
+      const auto extensions = doc.scene()["materials"][0]["extensions"];
+      check(extensions["metal_color"].size() == 3 && extensions["remap"]["roughness"]["channel"] == 3 && extensions["direct_specular"] == false,
+            "OpenRemix extensions are composed for the viewport");
+    }
     check(!doc.scene()["materials"][0].contains("iridescence"), "No thin film until enabled");
     check(field(doc, shader, "openremix:iridescence:filmIor")["enabled_by"] == "inputs:enable_thin_film", "Iridescence controls follow the thin-film switch");
     set(shader, "inputs:enable_thin_film", true);
