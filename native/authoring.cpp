@@ -176,10 +176,6 @@ Json fields_for(const UsdPrim& selected) {
       ["tooltip"] = "Frames per second of the sprite sheet across all textures. Zero turns animation off.";
     add("inputs:sprite_sheet_cols", "Sprite Sheet Columns", "Animation", "int", 1, 1, 255);
     add("inputs:sprite_sheet_rows", "Sprite Sheet Rows", "Animation", "int", 1, 1, 255);
-    toggle("inputs:preload_textures", "Preload Textures", "Remix Flags")
-      ["tooltip"] = "Load this material's textures at full resolution up front, never streamed in.";
-    toggle("inputs:ignore_material", "Ignore Material", "Remix Flags")
-      ["tooltip"] = "Draw the surface without this material, as a flat surface.";
   };
   auto filtering = [&] {
     auto& filter = add("inputs:filter_mode", "Texture Filtering Mode", "Filtering", "uint", 1);
