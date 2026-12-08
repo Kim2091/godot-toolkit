@@ -133,8 +133,11 @@ Json material_json(const UsdShadeMaterial& material, Json& warnings) {
   auto connected = material.ComputeSurfaceSource(TfToken("mdl"));
   UsdPrim shader = connected ? connected.GetPrim() : UsdPrim();
   if (!shader) for (auto child : material.GetPrim().GetChildren()) if (child.IsA<UsdShadeShader>()) { shader = child; break; }
-  auto color = attribute(shader, "inputs:diffuse_color_constant", GfVec3f(0.7f));
-  auto emission = attribute(shader, "inputs:emissive_color_constant", GfVec3f(0.0f));
+  // Unauthored inputs take RTX Remix's defaults (rtx_material_data.h, the same on
+  // the stock runtime and both Remix Plus lines), not the MDL's: a dark grey albedo
+  // and a red emissive colour, as the game shows them.
+  auto color = attribute(shader, "inputs:diffuse_color_constant", GfVec3f(0.2f));
+  auto emission = attribute(shader, "inputs:emissive_color_constant", GfVec3f(1.0f, 0.1f, 0.1f));
   auto transmission = attribute(shader, "inputs:transmittance_color", GfVec3f(1.0f));
   auto source = attribute(shader, "info:mdl:sourceAsset", SdfAssetPath()).GetAssetPath();
   const bool translucent = source.find("Translucent") != std::string::npos;
@@ -158,7 +161,8 @@ Json material_json(const UsdShadeMaterial& material, Json& warnings) {
     // AperturePBR_Translucent's body. As OpenRemix's usd/scene.cpp material_json.
     {"transmittance_distance", attribute(shader, "inputs:transmittance_measurement_distance", 1.0f)},
     {"thin_walled", attribute(shader, "inputs:thin_walled", false)},
-    {"thin_wall_thickness", attribute(shader, "inputs:thin_wall_thickness", 1.0f)},
+    // The runtime's 0.001 (rtx_material_data.h, and the API's default), not the MDL's 1.0.
+    {"thin_wall_thickness", attribute(shader, "inputs:thin_wall_thickness", 0.001f)},
     {"use_diffuse_layer", attribute(shader, "inputs:use_diffuse_layer", false)},
     {"filter_mode", sampler_mode(shader, "inputs:filter_mode", 1)},
     {"wrap_mode_u", sampler_mode(shader, "inputs:wrap_mode_u", 3)},
@@ -339,7 +343,7 @@ Json material_json(const UsdShadeMaterial& material, Json& warnings) {
     // A measured body (no thin wall): water whose depth fades to its colour.
     const bool thin = attribute(shader, "inputs:thin_walled", false);
     const float distance = attribute(shader, "inputs:transmittance_measurement_distance", 1.0f),
-                wall = attribute(shader, "inputs:thin_wall_thickness", 1.0f);
+                wall = attribute(shader, "inputs:thin_wall_thickness", 0.001f);
     if (authored("openremix:fog:end")) {
       const float start = attribute(shader, "openremix:fog:start", 0.0f),
                   end = attribute(shader, "openremix:fog:end", 0.0f);

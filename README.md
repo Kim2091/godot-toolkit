@@ -15,7 +15,10 @@ animation) and the texture transform for opaque and translucent materials, the o
 inspector offers the texture transform on glass and water too. Runtime options a runtime does not have
 are logged and skipped instead of stopping the render settings. The inspector dims fields the active renderer does
 not show, and says which fields (such as the Remix Flags) show in game only; they stay editable, since a mod is
-authored for the game's runtime.
+authored for the game's runtime. Material inputs a mod leaves unset show with RTX Remix's defaults
+(`rtx_material_data.h`, the same on the stock runtime and both Remix Plus lines), not the MDL's: albedo 0.2, emissive
+colour (1, 0.1, 0.1) and a thin-wall thickness of 0.001, which the runtime uses although `AperturePBR_Translucent.mdl`
+says 1.0.
 
 The worker builds against the headers of either Remix Plus line. Its texture transform, clear coat and sprite sheet
 structs (and the clear coat's version export, looked up by name) are laid out in `native/remix_plus_materials.h`, so

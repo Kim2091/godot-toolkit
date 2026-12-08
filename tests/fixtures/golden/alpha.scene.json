@@ -65,9 +65,9 @@
       "displace_in": 0.05000000074505806,
       "displace_out": 0.0,
       "emissive": [
-        0.0,
-        0.0,
-        0.0
+        1.0,
+        0.10000000149011612,
+        0.10000000149011612
       ],
       "emissive_intensity": 0.0,
       "emissive_texture": "",
@@ -99,7 +99,7 @@
         "rows": 1
       },
       "tangent_texture": "",
-      "thin_wall_thickness": 1.0,
+      "thin_wall_thickness": 0.0010000000474974513,
       "thin_walled": false,
       "transmittance": [
         1.0,
@@ -161,7 +161,7 @@
         "rows": 1
       },
       "tangent_texture": "",
-      "thin_wall_thickness": 1.0,
+      "thin_wall_thickness": 0.0010000000474974513,
       "thin_walled": false,
       "transmittance": [
         1.0,

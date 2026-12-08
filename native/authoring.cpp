@@ -177,7 +177,8 @@ Json fields_for(const UsdPrim& selected) {
   };
   auto emission = [&](const char* mask_label) {
     toggle("inputs:enable_emission", "Enable Emission", "Emission");
-    add("inputs:emissive_color_constant", "Emissive Color", "Emission", "color3f", {0, 0, 0}, 0, 1, "color")["enabled_by"] = "inputs:enable_emission";
+    // Unset, RTX Remix uses (1, 0.1, 0.1) (rtx_material_data.h).
+    add("inputs:emissive_color_constant", "Emissive Color", "Emission", "color3f", {1, 0.1, 0.1}, 0, 1, "color")["enabled_by"] = "inputs:enable_emission";
     texture("inputs:emissive_mask_texture", mask_label, "Emission")["enabled_by"] = "inputs:enable_emission";
     add("inputs:emissive_intensity", "Emissive Intensity", "Emission", "float", 40.f, 0, 65504)["enabled_by"] = "inputs:enable_emission";
   };
@@ -285,8 +286,11 @@ Json fields_for(const UsdPrim& selected) {
     add("inputs:ior_constant", "Index of Refraction", "Specular", "float", 1.3f, 1, 3);
     toggle("inputs:thin_walled", "Thin-walled", "Specular")
       ["tooltip"] = "A sheet with no inside, like a window pane or bubble: light passes through without bending.";
-    add("inputs:thin_wall_thickness", "Thin-walled Material Thickness", "Specular", "float", 1.f, 0.001, 65504)
-      ["enabled_by"] = "inputs:thin_walled";
+    // Unset, RTX Remix uses 0.001 (rtx_material_data.h, and the API's default when
+    // no thickness is given), though AperturePBR_Translucent.mdl says 1.0.
+    auto& wall = add("inputs:thin_wall_thickness", "Thin-walled Material Thickness", "Specular", "float", 0.001f, 0.001, 65504);
+    wall["enabled_by"] = "inputs:thin_walled";
+    wall["tooltip"] = "How thick the sheet is, in scene units: light passing through is absorbed over this depth. Unset, the runtime uses 0.001 (almost no absorption), not the MDL's 1.0.";
     auto& diffuse_layer = toggle("inputs:use_diffuse_layer", "Use Diffuse Layer", "Volume");
     diffuse_layer["tooltip"] = "Scatters light passing through, like frosted plastic, using the transmittance texture as its color. Not shown by OpenRemix's path tracer yet.";
     diffuse_layer["runtimes"] = Json::array({"remix", "remix_plus"});
@@ -315,7 +319,8 @@ Json fields_for(const UsdPrim& selected) {
     scroll["axes"] = {"U", "V"};
     return fields;
   }
-  add("inputs:diffuse_color_constant", "Albedo Color", "Base Material", "color3f", {0.7, 0.7, 0.7}, 0, 1, "color");
+  // Unset, RTX Remix uses 0.2 (rtx_material_data.h), whatever the MDL says.
+  add("inputs:diffuse_color_constant", "Albedo Color", "Base Material", "color3f", {0.2, 0.2, 0.2}, 0, 1, "color");
   add("inputs:opacity_constant", "Opacity Amount", "Base Material", "float", 1.f, 0, 1)
     ["tooltip"] = "Opacity used when no albedo/opacity map is assigned. Textured materials use the map's alpha channel.";
   texture("inputs:diffuse_texture", "Albedo/Opacity Map", "Base Material");
