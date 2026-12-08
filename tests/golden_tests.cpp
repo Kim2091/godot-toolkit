@@ -12,6 +12,7 @@
 // @FIXTURES@ (tests/fixtures), so goldens do not depend on the machine.
 #include "document.h"
 #include "scene_buffers.h"
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -40,10 +41,25 @@ std::string normalized(std::string value, const fs::path& root) {
   }
   return value;
 }
+// Every layer of a packaged mod, by its path in the package: mod.usda only
+// sublayers the layers that hold the edits.
+std::string package_layers(const fs::path& package) {
+  std::vector<fs::path> layers;
+  for (const auto& entry : fs::recursive_directory_iterator(package))
+    if (entry.is_regular_file() && entry.path().extension() == ".usda") layers.push_back(entry.path());
+  std::sort(layers.begin(), layers.end());
+  std::string result;
+  for (const auto& layer : layers) result += "### " + fs::relative(layer, package).generic_string() + "\n" + text(layer);
+  return result;
+}
 struct Scenario {
   const char* name;
   const char* capture;
   std::function<void(editor::Document&)> edit;
+  // Textures the capture names but the fixtures leave out (alpha.usda's
+  // alpha.dds): packaging refuses a mod with missing dependencies, so the
+  // capture is copied into the project directory beside empty stand-ins.
+  std::vector<const char*> placeholders = {};
 };
 // Inputs of each runtime on the capture's material, and an added light.
 void author(editor::Document& doc) {
@@ -88,7 +104,7 @@ int main(int argc, char** argv) {
   const std::vector<Scenario> scenarios{
     {"capture", "capture.usda", {}},
     {"capture_authored", "capture.usda", author},
-    {"alpha", "alpha.usda", {}},
+    {"alpha", "alpha.usda", {}, {"alpha.dds"}},
     {"skinned", "skinned/capture.usda", {}}};
   const auto base = fs::temp_directory_path() / ("remix-golden-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
   int failures = 0;
@@ -99,12 +115,19 @@ int main(int argc, char** argv) {
       const auto root = base / scenario.name;
       fs::create_directories(root);
       editor::Document doc;
-      doc.create(fs::path(FIXTURE_DIR) / scenario.capture, root / "project.usda");
+      auto capture = fs::path(FIXTURE_DIR) / scenario.capture;
+      if (!scenario.placeholders.empty()) {
+        fs::create_directories(root / "capture");
+        fs::copy_file(capture, root / "capture" / capture.filename());
+        capture = root / "capture" / capture.filename();
+        for (const auto* name : scenario.placeholders) std::ofstream(root / "capture" / name, std::ios::binary);
+      }
+      doc.create(capture, root / "project" / "project.usda");
       if (scenario.edit) scenario.edit(doc);
       doc.package(root / "package");
       const std::map<std::string, std::string> outputs{
         {std::string(scenario.name) + ".scene.json", normalized(editor::text_buffers(doc.scene()).dump(2), root) + "\n"},
-        {std::string(scenario.name) + ".mod.usda", normalized(text(root / "package/mod.usda"), root)}};
+        {std::string(scenario.name) + ".mod.usda", normalized(package_layers(root / "package"), root)}};
       for (const auto& [file, actual] : outputs) {
         if (record) { std::ofstream(golden / file, std::ios::binary) << actual; continue; }
         if (!fs::exists(golden / file)) {
