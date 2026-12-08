@@ -30,7 +30,7 @@ constexpr uint32_t function_create_material = 1;  // REMIXAPI_FUNCTION_CREATE_MA
 // remixapi_MaterialInfoSpriteSheetEXT: without it the runtime animates every texture.
 constexpr auto sprite_sheet_type = remixapi_StructType(0x4E56000C);
 struct SpriteSheetExt { remixapi_StructType sType; void* pNext; remixapi_Bool emissionAnimatedOnly; };
-// remixapi_MaterialInfoTextureTransformEXT, for opaque and translucent materials.
+// remixapi_MaterialInfoTextureTransformEXT, for opaque and translucent materials alike.
 constexpr auto texture_transform_type = remixapi_StructType(0x4E560006);
 struct TextureTransformExt {
   remixapi_StructType sType;
@@ -155,8 +155,9 @@ inline Support detect(QueryStructSupportFn query, const std::function<uint32_t(c
 
 // Remix Plus's own material extensions for one material of the scene JSON
 // (scene.cpp material_json, its remix_plus object), each where the runtime
-// reads it. The sprite sheet struct serves both surface models (the runtime
-// reads it for its translucent materials too); the others are opaque only.
+// reads it. The sprite sheet and texture transform structs serve both surface
+// models (the runtime reads them for its translucent materials too); the others
+// are opaque only.
 // Keep it at a stable address: link() chains pointers to its members.
 struct MaterialChain {
   SpriteSheetExt sprite_sheet{};
@@ -198,8 +199,8 @@ inline void fill_material(const Json& material, const Support& support, Material
     out.sprite_sheet.emissionAnimatedOnly = 1;
     add(out.sprite_sheet, sprite_sheet_type);
   }
-  if (material.value("kind", std::string("opaque")) == "translucent") return;
-  if (const auto tint = plus.find("albedo_tint"); tint != plus.end() && tint->size() == 3 &&
+  const bool translucent = material.value("kind", std::string("opaque")) == "translucent";
+  if (const auto tint = plus.find("albedo_tint"); !translucent && tint != plus.end() && tint->size() == 3 &&
       support.reads(REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT)) {
     out.albedo_tint.albedoTint = {finite((*tint)[0], 1, 0, 16), finite((*tint)[1], 1, 0, 16), finite((*tint)[2], 1, 0, 16)};
     add(out.albedo_tint, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT);
@@ -215,6 +216,7 @@ inline void fill_material(const Json& material, const Support& support, Material
     x.textureScrollAngle = finite(t->value("scroll_angle", 0.f), 0, -65504, 65504);
     add(x, texture_transform_type);
   }
+  if (translucent) return;
   if (const auto c = plus.find("clear_coat"); c != plus.end() && support.reads(clear_coat_type)) {
     auto& x = out.clear_coat;
     x.clearCoatWeight = unit(c->value("weight", Json(0.f)), 0);

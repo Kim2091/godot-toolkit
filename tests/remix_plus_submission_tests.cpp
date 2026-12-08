@@ -169,13 +169,15 @@ int main() {
     Json unauthored = {{"id", "/m"}, {"kind", "opaque"}, {"remix_plus", {{"emission_animated_only", false}, {"dlss_control_mask", Json::object()}}}};
     Json glass = material; glass["kind"] = "translucent";
     Json still_glass = glass; still_glass["remix_plus"]["emission_animated_only"] = false;
+    // What a077ade chained for glass (nothing): glass with no sprite sheet flag and no texture transform.
+    Json still_untransformed_glass = still_glass; still_untransformed_glass["remix_plus"].erase("texture_transform");
 
     // Today's dev runtime: named exports, no QueryStructSupport. The refactor
     // chains what the a077ade worker chained, field by field.
     for (const auto& runtime : {dev_exports, std::map<std::string, uint32_t>{}, std::map<std::string, uint32_t>{{"remixapi_GetClearCoatMaterialVersion", 1}}}) {
       exports = runtime;
       const auto support = remix_plus::detect(nullptr, version);
-      for (const auto& [label, data] : {std::pair{"authored", material}, std::pair{"clamped", extreme}, std::pair{"unauthored", unauthored}, std::pair{"still glass", still_glass}}) {
+      for (const auto& [label, data] : {std::pair{"authored", material}, std::pair{"clamped", extreme}, std::pair{"unauthored", unauthored}, std::pair{"still glass", still_untransformed_glass}}) {
         remixapi_MaterialInfo before{}, after{};
         Legacy legacy;
         legacy.submit(data, before, false, [](const char* name) { return version(name) >= 1; });
@@ -184,19 +186,28 @@ int main() {
         chain.link(after);
         compare(after, before, std::string(label) + " with " + std::to_string(runtime.size()) + " exports");
       }
-      // Glass and water: the sprite sheet struct alone, now that the runtime reads
-      // it for translucent materials too (a077ade chained nothing there). It goes
-      // in front of the translucent structs already on the chain.
+      // Glass and water: the sprite sheet and texture transform structs, which
+      // the runtime reads for translucent materials too (a077ade chained nothing
+      // there), and none of the opaque-only ones. They go in front of the
+      // translucent structs already on the chain.
       remixapi_MaterialInfo info{};
       Link translucent{REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TRANSLUCENT_EXT, nullptr};
       info.pNext = &translucent;
       remix_plus::MaterialChain chain;
       remix_plus::fill_material(glass, support, chain);
       chain.link(info);
-      check(chain_of(info) == std::vector<remixapi_StructType>{remix_plus::sprite_sheet_type, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TRANSLUCENT_EXT},
-            "Glass with " + std::to_string(runtime.size()) + " exports: the sprite sheet struct only, then the translucent struct");
+      check(chain_of(info) == std::vector<remixapi_StructType>{TEXTURE_TRANSFORM, remix_plus::sprite_sheet_type, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TRANSLUCENT_EXT},
+            "Glass with " + std::to_string(runtime.size()) + " exports: the texture transform and sprite sheet structs, then the translucent struct");
       check(reinterpret_cast<const remix_plus::SpriteSheetExt*>(find(info, remix_plus::sprite_sheet_type))->emissionAnimatedOnly == 1,
             "Glass: emission animated only");
+      const auto& transform = *reinterpret_cast<const TextureTransform*>(find(info, TEXTURE_TRANSFORM));
+      check(transform.textureScale_hasvalue && transform.textureScale_value.x == 2.f && transform.textureScale_value.y == .5f &&
+            transform.textureRotation == 30.f, "Glass: its texture transform");
+      remix_plus::MaterialChain still;
+      remixapi_MaterialInfo still_info{};
+      remix_plus::fill_material(still_glass, support, still);
+      still.link(still_info);
+      check(chain_of(still_info) == std::vector<remixapi_StructType>{TEXTURE_TRANSFORM}, "Still glass: the texture transform alone");
     }
     {
       // An opaque material's sprite sheet struct is chained first, so it is the

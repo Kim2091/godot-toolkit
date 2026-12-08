@@ -262,6 +262,25 @@ Json fields_for(const UsdPrim& selected) {
     field["openremix"] = true;
     return field;
   };
+  // Texture transform (Remix Plus): applied to every map of the material. Its
+  // dev line reads it for opaque and translucent materials alike, from USD and
+  // through remixapi_MaterialInfoTextureTransformEXT.
+  auto texture_transform = [&] {
+    auto& scale = add("inputs:texture_scale", "Scale", "Texture Transform", "float2", {1, 1}, -65504, 65504, "vector");
+    scale["axes"] = {"U", "V"};
+    scale["tooltip"] = "Per-axis texture scale, before rotation. Remix Plus.";
+    remix_plus(scale, "texture_transform");
+    auto& offset = add("inputs:texture_offset", "Offset", "Texture Transform", "float2", {0, 0}, -65504, 65504, "vector");
+    offset["axes"] = {"U", "V"};
+    offset["tooltip"] = "Added after scale and rotation, in UV units. Remix Plus.";
+    remix_plus(offset, "texture_transform");
+    remix_plus(add("inputs:texture_rotation", "Rotation (degrees)", "Texture Transform", "float", 0.f, -65504, 65504), "texture_transform")
+      ["tooltip"] = "Around the UV origin, after scale and before offset. Remix Plus.";
+    remix_plus(add("inputs:texture_scroll_rate", "Scroll Rate", "Texture Transform", "float", 0.f, -65504, 65504), "texture_transform")
+      ["tooltip"] = "UV units per second. Zero keeps the texture still. Remix Plus.";
+    remix_plus(add("inputs:texture_scroll_angle", "Scroll Direction (degrees)", "Texture Transform", "float", 0.f, -65504, 65504), "texture_transform")
+      ["tooltip"] = "0 scrolls along U, 90 along V. Remix Plus.";
+  };
   if (glass) {
     add("inputs:ior_constant", "Index of Refraction", "Specular", "float", 1.3f, 1, 3);
     toggle("inputs:thin_walled", "Thin-walled", "Specular")
@@ -281,6 +300,7 @@ Json fields_for(const UsdPrim& selected) {
     iridescence();
     emission("Emissive Color Map");
     shared();
+    texture_transform();
     filtering();
     normal("Normal");
     remix_flags();
@@ -323,21 +343,7 @@ Json fields_for(const UsdPrim& selected) {
   iridescence();
   emission("Emissive Mask Map");
   shared();
-  // Texture transform (Remix Plus): applied to every map of the material.
-  auto& scale = add("inputs:texture_scale", "Scale", "Texture Transform", "float2", {1, 1}, -65504, 65504, "vector");
-  scale["axes"] = {"U", "V"};
-  scale["tooltip"] = "Per-axis texture scale, before rotation. Remix Plus.";
-  remix_plus(scale, "texture_transform");
-  auto& offset = add("inputs:texture_offset", "Offset", "Texture Transform", "float2", {0, 0}, -65504, 65504, "vector");
-  offset["axes"] = {"U", "V"};
-  offset["tooltip"] = "Added after scale and rotation, in UV units. Remix Plus.";
-  remix_plus(offset, "texture_transform");
-  remix_plus(add("inputs:texture_rotation", "Rotation (degrees)", "Texture Transform", "float", 0.f, -65504, 65504), "texture_transform")
-    ["tooltip"] = "Around the UV origin, after scale and before offset. Remix Plus.";
-  remix_plus(add("inputs:texture_scroll_rate", "Scroll Rate", "Texture Transform", "float", 0.f, -65504, 65504), "texture_transform")
-    ["tooltip"] = "UV units per second. Zero keeps the texture still. Remix Plus.";
-  remix_plus(add("inputs:texture_scroll_angle", "Scroll Direction (degrees)", "Texture Transform", "float", 0.f, -65504, 65504), "texture_transform")
-    ["tooltip"] = "0 scrolls along U, 90 along V. Remix Plus.";
+  texture_transform();
   // Clear coat and pearlescent tint (Remix Plus, documentation/ClearCoatMaterial.md).
   // What Remix Plus reads, checked on RemixProjGroup/dxvk-remix dev @ e79177d6: the
   // viewport sends all five through remixapi_MaterialInfoOpaqueClearCoatEXT, which
