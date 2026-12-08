@@ -413,7 +413,10 @@ Analysis analyze(const Graph& graph, const Catalogue& catalogue) {
     report("error", "point_instancer", "", "", "Inside the PointInstancer " + graph.point_instancer + ": RTX Remix does not run graphs there. Move the graph out of it.");
   if (graph.anchor.empty()) {
     if (graph.global)
-      report("note", "global_graph", "", "", "An always-on graph (/RootNode/logic). Only a Remix Plus runtime with global graphs runs it; others ignore it."); others ignore it.");
+      report("note", "global_graph", "", "", catalogue.feature("globalGraphs") == std::optional<bool>(false) ?
+             "An always-on graph (/RootNode/logic). This catalogue's runtime has no global graphs: it ignores it." :
+             "An always-on graph (/RootNode/logic). Only a Remix Plus runtime with global graphs runs it, and only while rtx.graph.enableGlobalGraphs is on "
+             "(off by default); others ignore it.");
     else
       report("error", "not_attached", "", "", "Not inside a mesh or light replacement (/RootNode/meshes/mesh_<hash> or /RootNode/lights/light_<hash>): the graph never runs. Create it on a mesh or light.");
   }
@@ -658,6 +661,79 @@ Analysis analyze(const Graph& graph, const Catalogue& catalogue) {
     result.order.push_back(node.name);
   }
 
+  // Option names and game value keys against the runtime's catalogue
+  // (remix-logic-catalogue.json options and gameValues). Only a name typed in
+  // is checked; a wired one is known only while the graph runs.
+  static const std::string prefix = "lightspeed.trex.logic.";
+  auto typed_text = [&](const Node& node, const char* name) -> std::optional<std::string> {
+    const auto found = node.properties.find(name);
+    if (found == node.properties.end()) return std::string();
+    const auto& property = found->second;
+    if (result.sources.count(node.name) && result.sources[node.name].count(name)) return std::nullopt;
+    if (effective(property)) return std::nullopt;
+    return property.has_value && property.value.is_string() ? property.value.get<std::string>() : std::string();
+  };
+  bool option_writes = false;
+  for (const auto& path : order) {
+    const auto& node = *by_path[path];
+    if (node.type.rfind(prefix, 0)) continue;
+    const auto cls = node.type.substr(prefix.size());
+    const bool option_write = cls.rfind("RtxOptionWrite", 0) == 0, option_read = cls.rfind("RtxOptionRead", 0) == 0;
+    const bool value_write = cls.rfind("GameValueWrite", 0) == 0, value_read = cls.rfind("GameValueRead", 0) == 0;
+    option_writes = option_writes || option_write;
+    if ((option_write || option_read) && !catalogue.options().empty()) {
+      const auto name = typed_text(node, "inputs:optionName");
+      if (!name) continue;
+      if (name->empty()) {
+        if (option_write) report("warning", "no_option_name", node.name, "inputs:optionName", "No option name: the runtime refuses the write.");
+        continue;
+      }
+      const auto* option = catalogue.option(*name);
+      if (!option) {
+        report(option_write ? "error" : "warning", "unknown_option", node.name, "inputs:optionName", "\"" + *name + "\" is not an RTX option of this runtime" +
+               std::string(option_write ? ": it refuses the write." : ": the component outputs 0 (or false) and logs a warning."));
+        continue;
+      }
+      if (!option_write) continue;
+      // Which option types each write component's socket takes (RemixLogic.md, Option Writes).
+      static const std::map<std::string, std::set<std::string>> types{
+        {"RtxOptionWriteBool", {"bool"}}, {"RtxOptionWriteNumber", {"float", "int"}}, {"RtxOptionWriteVector2", {"float2", "int2"}},
+        {"RtxOptionWriteVector3", {"float3"}}, {"RtxOptionWriteColor3", {"float3"}}, {"RtxOptionWriteColor4", {"float4"}}};
+      const auto socket = types.find(cls);
+      if (option->write_class == "refused")
+        report("error", "option_refused", node.name, "inputs:optionName", *name + " cannot be written by a graph" +
+               (option->write_reason.empty() ? std::string(".") : ": " + option->write_reason) + " The runtime refuses the write.");
+      else if (socket != types.end() && !socket->second.count(option->type))
+        report("error", "option_type", node.name, "inputs:optionName", *name + " is a " + option->type + " option, which " +
+               by_path[path]->name + " (" + cls + ") cannot write: the runtime refuses the write.");
+      else if (option->write_class == "costly")
+        report("warning", "option_costly", node.name, "inputs:optionName", *name + " is costly to change" +
+               (option->write_reason.empty() ? std::string(".") : ": " + option->write_reason));
+    }
+    if ((value_write || value_read) && !catalogue.game_values().empty()) {
+      const auto key = typed_text(node, "inputs:key");
+      if (!key || key->empty()) continue;
+      const auto* value = catalogue.game_value(*key);
+      if (!value || value->key == "*") {
+        // "*" is any key a RemixFx effect binds; it says nothing about this one.
+        if (key->rfind("__", 0) == 0)
+          report("warning", "unknown_game_value", node.name, "inputs:key", "\"" + *key + "\" is in a namespace the runtime reserves, but it reads no such key. Check the spelling.");
+        else
+          report("note", "unknown_game_value", node.name, "inputs:key", "The runtime itself does not read \"" + *key +
+                 "\": only a game plugin, a RemixFx effect or another graph gives it meaning. Use the prefix logic. for values only graphs share.");
+        continue;
+      }
+      if (value->key.back() == '*') continue;
+      const std::string socket = cls.size() > 4 && cls.compare(cls.size() - 4, 4, "Bool") == 0 ? "bool" :
+                                 cls.size() > 6 && cls.compare(cls.size() - 6, 6, "Number") == 0 ? "number" : "text";
+      if (socket != value->type)
+        report("warning", "game_value_type", node.name, "inputs:key", "\"" + *key + "\" holds " + (value->type == "text" ? std::string("text") : "a " + value->type) +
+               " (" + value->meaning + ")" + (value_read ? std::string(" This component reads it as ") : std::string(" This component writes ")) +
+               (socket == "text" ? "text." : "a " + socket + "."));
+    }
+  }
+  if (option_writes)
+    report("note", "option_writes_switch", "", "", "Rtx Option Write components write only while rtx.graph.enableOptionWrites is on, and it is off by default.");
   return result;
 }
 

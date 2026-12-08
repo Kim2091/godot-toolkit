@@ -46,6 +46,10 @@ std::vector<std::string> codes(const Analysis& analysis, const char* severity = 
   std::sort(result.begin(), result.end());
   return result;
 }
+// Whether the validator reports nothing about a node.
+bool clean(const Analysis& analysis, const std::string& node) {
+  return std::none_of(analysis.problems.begin(), analysis.problems.end(), [&](const Problem& p) { return p.node == node; });
+}
 bool has(const Analysis& analysis, const std::string& code, const std::string& node = "") {
   return std::any_of(analysis.problems.begin(), analysis.problems.end(), [&](const Problem& p) { return p.code == code && (node.empty() || p.node == node); });
 }
@@ -54,7 +58,7 @@ bool has(const Analysis& analysis, const std::string& code, const std::string& n
 int main() {
   try {
     const auto catalogue = Catalogue::from_folder(CATALOGUE_DIR);
-    check(catalogue.size() == 70, "The dev catalogue has 70 components, not " + std::to_string(catalogue.size()));
+    check(catalogue.size() == 80, "The Remix Plus catalogue has 80 components, not " + std::to_string(catalogue.size()));
     {
       const auto* constant = catalogue.find("lightspeed.trex.logic.ConstFloat");
       check(constant && constant->find("inputs:value") && constant->find("inputs:value")->output_only &&
@@ -71,8 +75,13 @@ int main() {
       check(catalogue.find("lightspeed.trex.logic.RtxOptionLayerAction")->node_name() == "rtx_option_layer_action" &&
             catalogue.find("lightspeed.trex.logic.ConstFloat2")->node_name() == "const_float2", "Node names in snake case");
       check(catalogue.find("lightspeed.trex.logic.GameValueReadNumber") != nullptr, "Remix Plus's game value reads are in dev's catalogue");
+      for (const auto* type : {"RtxOptionWriteBool", "RtxOptionWriteNumber", "RtxOptionWriteVector2", "RtxOptionWriteVector3", "RtxOptionWriteColor3",
+                               "RtxOptionWriteColor4", "GameValueReadString", "GameValueWriteBool", "GameValueWriteNumber", "GameValueWriteString"})
+        check(catalogue.find(std::string("lightspeed.trex.logic.") + type) != nullptr, std::string("Remix Plus's ") + type + " is in the catalogue");
+      check(catalogue.feature("optionWrites") == std::optional<bool>(true) && catalogue.options().size() > 1000 && catalogue.game_values().size() > 10,
+            "The folder's remix-logic-catalogue.json adds features, options and game values");
       const auto json = catalogue.json();
-      check(json["components"].size() == 70 && json["components"][0].contains("ports"), "Catalogue JSON");
+      check(json["components"].size() == 80 && json["components"][0].contains("ports"), "Catalogue JSON");
       // A catalogue document in the planned remix-logic-catalogue.json shape.
       Json document{{"components", {{"lightspeed.trex.logic.Test", {{"version", 2}, {"uiName", "Test"}, {"categories", "Sense"},
         {"inputs", {{"x", {{"type", "float"}, {"default", 1.0}}}}}}}}}};
@@ -282,6 +291,61 @@ int main() {
       Builder instanced;
       instanced.graph.point_instancer = anchor + "/instancer";
       check(has(analyze(instanced.graph, catalogue), "point_instancer"), "No graphs in a PointInstancer");
+    }
+    // Option writes and game values against the catalogue's options and keys.
+    {
+      Builder b;
+      auto option_write = [&](const std::string& name, const std::string& type, const std::string& option) -> Node& {
+        auto& node = b.node(name, type);
+        Builder::value(node, "inputs:optionName", "token", option);
+        return node;
+      };
+      option_write("refused", "RtxOptionWriteBool", "rtx.graph.enableOptionWrites");
+      option_write("wrong_type", "RtxOptionWriteNumber", "rtx.advanceTime");
+      option_write("costly", "RtxOptionWriteBool", "rtx.advanceTime");
+      option_write("unknown", "RtxOptionWriteNumber", "rtx.tonemap.tonemapOperator");
+      option_write("fine", "RtxOptionWriteNumber", "rtx.accel.tlasRefitMovedFraction");
+      option_write("fine_int", "RtxOptionWriteNumber", "rtx.accel.clusterYoungFrames");
+      option_write("unnamed", "RtxOptionWriteColor3", "");
+      option_write("read_unknown", "RtxOptionReadNumber", "rtx.noSuchOption");
+      auto& name = b.node("name", "ConstString");
+      Builder::value(name, "inputs:value", "token", "rtx.graph.enableGlobalGraphs");
+      b.wire(option_write("wired", "RtxOptionWriteBool", ""), "inputs:optionName", "token", "name.inputs:value");
+      auto game_value = [&](const std::string& node_name, const std::string& type, const std::string& key) {
+        Builder::value(b.node(node_name, type), "inputs:key", "token", key);
+      };
+      game_value("sky_text", "GameValueReadNumber", "__sky.settings");
+      game_value("sky_bias", "GameValueReadNumber", "__sky.exposureBias");
+      game_value("sky_typo", "GameValueReadNumber", "__sky.exposureBais");
+      game_value("plugin_key", "GameValueReadBool", "door.open");
+      game_value("shared", "GameValueWriteString", "logic.door");
+      const auto analysis = analyze(b.graph, catalogue);
+      check(has(analysis, "option_refused", "refused") && has(analysis, "option_type", "wrong_type") && has(analysis, "option_costly", "costly") &&
+            has(analysis, "unknown_option", "unknown") && has(analysis, "no_option_name", "unnamed") && has(analysis, "unknown_option", "read_unknown"),
+            "Refused, mistyped, costly, unknown and unnamed option writes");
+      check(clean(analysis, "fine") && clean(analysis, "fine_int") && clean(analysis, "wired"), "Writable options, and wired names, pass");
+      check(has(analysis, "option_writes_switch"), "A graph that writes options notes rtx.graph.enableOptionWrites");
+      check(has(analysis, "game_value_type", "sky_text") && clean(analysis, "sky_bias") && has(analysis, "unknown_game_value", "sky_typo") &&
+            has(analysis, "unknown_game_value", "plugin_key") && clean(analysis, "shared"), "Game value keys and their types");
+      for (const auto& p : analysis.problems) {
+        if (p.node == "sky_typo") check(p.severity == "warning", "A misspelt runtime key is a warning");
+        if (p.node == "plugin_key") check(p.severity == "note", "A key only a plugin knows is a note");
+        if (p.node == "refused" || p.node == "unknown") check(p.severity == "error", "A refused write is an error");
+      }
+      // A catalogue of .ogn files alone has no options: nothing to check against.
+      Catalogue bare;
+      Json bare_schema;
+      bare_schema["lightspeed.trex.logic.RtxOptionWriteBool"] = {{"version", 1}, {"inputs", {{"optionName", {{"type", "token"}}}}}};
+      bare.add_ogn(bare_schema);
+      Builder c;
+      Builder::value(c.node("x", "RtxOptionWriteBool"), "inputs:optionName", "token", "rtx.noSuchOption");
+      check(!has(analyze(c.graph, bare), "unknown_option", "x"), "No options, no option checks");
+    }
+    {
+      Builder global("/RootNode/logic/Day", "");
+      global.graph.global = true;
+      for (const auto& p : analyze(global.graph, catalogue).problems)
+        if (p.code == "global_graph") check(p.message.find("rtx.graph.enableGlobalGraphs") != std::string::npos, "The global graph note names its switch");
     }
     std::cout << "Remix Logic catalogue and validator agree with the runtime parser's rules\n";
     return 0;

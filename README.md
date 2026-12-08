@@ -29,8 +29,13 @@ the runtime's parser would drop: type mismatches, loops, prim targets outside th
 token text. The validator predicts the parser's errors (missing types, cycles, dangling wires, bad enum values and
 more). Moving or duplicating an asset repoints its graphs' wires.
 
-The component catalogue is `app/logic/catalogue` (the `.ogn` schemas of dxvk-remix `dev`); `logic_catalogue {path}`
-loads another `.ogn` folder or a catalogue JSON file. `logic_tests` checks NVIDIA's sample mod
+The component catalogue is `app/logic/catalogue`: the 80 `.ogn` schemas of the Remix Plus runtime and its
+`remix-logic-catalogue.json`, whose options and game values let the validator flag option writes the runtime refuses
+(wrong type, start-up only, `rtx.graph.*`, user settings), costly ones and unknown names, and game value keys it does not
+read. Rtx Option Write components need `rtx.graph.enableOptionWrites` and global graphs (`/RootNode/logic`) need
+`rtx.graph.enableGlobalGraphs`; both are off by default and the validator says so. `logic_catalogue {path}` loads
+another `.ogn` folder or a catalogue JSON file (the runtime's `remix-logic-catalogue.json`, with `components` as an
+array or an object); any other JSON is refused. `logic_tests` checks NVIDIA's sample mod
 (`tests/fixtures/logic/upstream`) round-trips byte for byte, that every op undoes and redoes to identical text, and
 that each parser rule in `tests/fixtures/logic/rules.usda` is reported; `logic_model_tests` checks the validator
 without USD.

@@ -66,7 +66,7 @@ func run() -> void:
 	editor.selection_provider = func(): return INSTANCE_MESH
 	root.add_child(editor)
 	editor.document_changed(execute({"op": "describe"}).get("document", {}))
-	check(editor.catalogue.size() == 70, "The catalogue reaches the palette: %d components" % editor.catalogue.size())
+	check(editor.catalogue.size() == 80, "The catalogue reaches the palette: %d components" % editor.catalogue.size())
 	check(editor.graph_path.is_empty() and editor.graphs.item_count == 0, "No graphs yet")
 
 	# A graph on the selected capture instance's replacement.
