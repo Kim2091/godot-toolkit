@@ -14,6 +14,23 @@ are logged and skipped instead of stopping the render settings. The inspector di
 not show, and says which fields (such as the Remix Flags) show in game only; they stay editable, since a mod is
 authored for the game's runtime.
 
+## Remix Logic
+
+Remix Logic graphs (OmniGraph prims under a mesh or light replacement) are read and edited natively; the editor UI
+is to follow. The document ops (`logic_list`, `logic_describe`, `logic_validate`, `logic_create`, `logic_delete`,
+`logic_add_node`, `logic_remove_nodes`, `logic_set_value`, `logic_connect`, `logic_disconnect`, `logic_move`,
+`logic_frame`, `logic_copy`, `logic_paste`, `logic_duplicate`) share the project's undo history and report
+`scene_update: "logic"`, so the viewport is not redrawn. They write what RTX Remix Toolkit writes and refuse what
+the runtime's parser would drop: type mismatches, loops, prim targets outside the graph's replacement, bools as
+token text. The validator predicts the parser's errors (missing types, cycles, dangling wires, bad enum values and
+more). Moving or duplicating an asset repoints its graphs' wires.
+
+The component catalogue is `app/logic/catalogue` (the `.ogn` schemas of dxvk-remix `dev`); `logic_catalogue {path}`
+loads another `.ogn` folder or a catalogue JSON file. `logic_tests` checks NVIDIA's sample mod
+(`tests/fixtures/logic/upstream`) round-trips byte for byte, that every op undoes and redoes to identical text, and
+that each parser rule in `tests/fixtures/logic/rules.usda` is reported; `logic_model_tests` checks the validator
+without USD.
+
 ## Golden checks
 
 `golden_tests` compares the scene JSON and the exported `mod.usda` of the test fixtures with `tests/fixtures/golden`.
