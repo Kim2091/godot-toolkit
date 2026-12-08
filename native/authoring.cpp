@@ -193,6 +193,15 @@ Json fields_for(const UsdPrim& selected) {
       choices(wrap, {0, 1, 2, 3}, {"Clamp", "Repeat", "Mirrored Repeat", "Clip"});
     }
   };
+  // AperturePBR's "Remix Flags", which RTX Remix reads from a mod when it loads the
+  // material (rtx_mod_usd.cpp processMaterial). No API field carries them, and
+  // OpenRemix reads neither, so the viewport does not show them.
+  auto remix_flags = [&] {
+    toggle("inputs:ignore_material", "Ignore Material", "Remix Flags")
+      ["tooltip"] = "The game skips every object and replacement drawn with this material. Remix and Remix Plus, in game only; OpenRemix ignores it.";
+    toggle("inputs:preload_textures", "Preload Textures", "Remix Flags")
+      ["tooltip"] = "Load this material's textures at full quality at once, without streaming. Costs video memory: keep it for brief materials that matter, such as portals. Remix and Remix Plus, in game only; OpenRemix ignores it.";
+  };
   // OpenRemix's material extensions as openremix:* attributes (its
   // docs/features/usd-material-extensions.md); other runtimes ignore them.
   auto only = [&](Json& field, const char* tooltip) -> Json& {
@@ -220,6 +229,7 @@ Json fields_for(const UsdPrim& selected) {
     shared();
     filtering();
     normal("Normal");
+    remix_flags();
     only(add("openremix:fog:start", "Fog Start", "Water Fog", "float", 0.f, 0, 1e6),
          "Depth inside the body, in world units, where what lies behind starts fading into its colour. Needs thin-walled off and a measurement distance.");
     only(add("openremix:fog:end", "Fog End", "Water Fog", "float", 0.f, 0, 1e6),
@@ -356,6 +366,7 @@ Json fields_for(const UsdPrim& selected) {
   add("inputs:alpha_test_reference_value", "Alpha Test Reference Value", "Alpha Blending", "float", 0.f, 0, 255)
     ["disabled_by"] = "inputs:use_legacy_alpha_state";
   filtering();
+  remix_flags();
   texture("inputs:height_texture", "Height Map", "Displacement")
     ["tooltip"] = "0 is the lowest point and 1 the highest. A value of inwards / (inwards + outwards) keeps the triangle's original height.";
   add("inputs:displace_in", "Inwards Displacement", "Displacement", "float", 0.05f, 0, 0.2)

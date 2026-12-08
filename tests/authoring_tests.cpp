@@ -59,6 +59,19 @@ int main() {
       try { set(shader, "inputs:texture_scale", Json::array({1.0, 1.0, 1.0})); } catch (const std::exception&) { rejected = true; }
       check(rejected, "A two-value input rejects three");
     }
+    // Remix Flags are read by the game's runtime from the mod only: authored, and
+    // nothing in the material the viewport submits changes.
+    {
+      const auto before = doc.scene()["materials"][0];
+      set(shader, "inputs:ignore_material", true);
+      set(shader, "inputs:preload_textures", true);
+      check(field(doc, shader, "inputs:ignore_material")["value"] == true && field(doc, shader, "inputs:ignore_material")["overridden"].get<bool>() &&
+              field(doc, shader, "inputs:preload_textures")["group"] == "Remix Flags",
+            "Remix Flags are authorable");
+      check(doc.scene()["materials"][0] == before, "Remix Flags leave the viewport's material unchanged");
+      doc.undo(); doc.undo();
+      check(field(doc, shader, "inputs:ignore_material")["value"] == false, "Remix Flags are undoable");
+    }
     set(shader, "inputs:clear_coat_weight", 0.75);
     check(std::abs(field(doc, shader, "inputs:clear_coat_weight")["value"].get<float>() - 0.75f) < 0.001, "Clear coat weight is authorable");
     check(field(doc, shader, "inputs:anisotropy")["property"] == "inputs:anisotropy", "Anisotropy authors the runtime's input name");
@@ -127,6 +140,8 @@ int main() {
     check(glass["thin_walled"] == true && glass["transmittance_distance"] == 4, "Translucent body controls reach the renderer snapshot");
     // AperturePBR_Translucent animates its emissive map alone too (Remix Plus).
     check(field(doc, shader, "inputs:enable_emission_animated_only")["group"] == "Animation", "Glass offers emission-only animation");
+    check(field(doc, shader, "inputs:ignore_material")["group"] == "Remix Flags" && field(doc, shader, "inputs:preload_textures")["group"] == "Remix Flags",
+          "Glass has the Remix Flags");
     check(glass["remix_plus"]["emission_animated_only"] == false, "Emission-only animation is off on glass until authored");
     set(shader, "inputs:enable_emission_animated_only", true);
     check(doc.scene()["materials"][0]["remix_plus"]["emission_animated_only"] == true, "Emission-only animation on glass reaches the viewport");
