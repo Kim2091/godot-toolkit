@@ -294,8 +294,10 @@ Json fields_for(const UsdPrim& selected) {
     auto& diffuse_layer = toggle("inputs:use_diffuse_layer", "Use Diffuse Layer", "Volume");
     diffuse_layer["tooltip"] = "Scatters light passing through, like frosted plastic, using the transmittance texture as its color. Not shown by OpenRemix's path tracer yet.";
     diffuse_layer["runtimes"] = Json::array({"remix", "remix_plus"});
-    toggle("inputs:enable_transmission_mask", "Enable Transmission Mask", "Volume")
-      ["tooltip"] = "Use the transmittance texture's alpha as a mask: where it is zero the surface is opaque.";
+    // Only the stock runtime (the gmod pin) reads it; Remix Plus's dev and int lines do not.
+    auto& transmission_mask = toggle("inputs:enable_transmission_mask", "Enable Transmission Mask", "Volume");
+    transmission_mask["tooltip"] = "Use the transmittance texture's alpha as a mask: where it is zero the surface is opaque. Remix (the stock runtime) only; Remix Plus and OpenRemix ignore it.";
+    transmission_mask["runtimes"] = Json::array({"remix"});
     texture("inputs:transmittance_texture", "Transmittance Color/Diffuse Albedo Map", "Volume");
     add("inputs:transmittance_color", "Transmittance Color", "Volume", "color3f", {1, 1, 1}, 0, 1, "color");
     auto& distance = add("inputs:transmittance_measurement_distance", "Transmittance Measurement Distance", "Volume", "float", 1.f, 0.001, 65504);
@@ -390,8 +392,13 @@ Json fields_for(const UsdPrim& selected) {
   remix_plus(add("inputs:dlss_control_mask_tone_strength", "Tone Strength", "DLSS", "float", 0.3f, 0, 1))["enabled_by"] = "inputs:enable_dlss_control_mask";
   remix_plus(add("inputs:dlss_control_mask_structural_strength", "Structural Strength", "DLSS", "float", 0.7f, 0, 1))["enabled_by"] = "inputs:enable_dlss_control_mask";
   // Read by Remix Plus from the mod's USD in game; the viewport does not submit them.
+  // sky_lit_particle: both Remix Plus lines read the input, but the shader path is
+  // compiled out (RESOLVE_SKY_LIT_PARTICLES is never defined, and the branch that
+  // turns it on, fix/20261202-particle-sky-light, is merged into neither line). A
+  // runtime fix is queued; update the tooltip when it lands.
   auto& sky_lit = remix_plus(toggle("inputs:sky_lit_particle", "Sky-lit Particle", "Particles"));
-  sky_lit["tooltip"] = "A particle that takes the sky's ambient light, like smoke or dust outdoors. Remix Plus.";
+  sky_lit["tooltip"] = "A particle that takes the sky's ambient light, like smoke or dust outdoors. Remix Plus, but it has no effect "
+                       "there yet: the runtime reads it and does nothing with it until a queued runtime fix lands. Authoring it now is safe.";
   sky_lit["previewed"] = false;
   auto& secondary = remix_plus(texture("inputs:secondary_texture", "Secondary Texture", "Particles"));
   secondary["tooltip"] = "The second texture blended in when Remix bakes terrain. Remix Plus.";

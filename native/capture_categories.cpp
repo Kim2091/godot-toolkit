@@ -9,7 +9,11 @@
 PXR_NAMESPACE_USING_DIRECTIVE
 namespace editor {
 namespace {
-struct Category { const char* attribute; const char* option; uint32_t bit; };
+// stock_only: an option name only the stock runtime (the gmod pin) defines;
+// Remix Plus's dev and int lines do not, so a capture's config that sets it
+// tags textures only on the stock runtime. The viewport reads it for every
+// renderer, as the capture's own runtime may be the stock one.
+struct Category { const char* attribute; const char* option; uint32_t bit; bool stock_only = false; };
 // Explicit public API bits: the runtime's internal enum has a different order.
 constexpr Category categories[] = {
   {"world_ui", "rtx.worldSpaceUiTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_WORLD_UI},
@@ -27,19 +31,21 @@ constexpr Category categories[] = {
   {"decal_dynamic", "rtx.dynamicDecalTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_DECAL_DYNAMIC},
   {"decal_single_offset", "rtx.singleOffsetDecalTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_DECAL_SINGLE_OFFSET},
   {"decal_no_offset", "rtx.nonOffsetDecalTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_DECAL_NO_OFFSET},
-  {"alpha_blend_to_cutout", "rtx.cutoutTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_ALPHA_BLEND_TO_CUTOUT},
+  // Stock-only, as far as checked: no runtime here defines rtx.cutoutTextures (the
+  // gmod pin, Remix Plus dev and int set the category only from a mod or the API).
+  {"alpha_blend_to_cutout", "rtx.cutoutTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_ALPHA_BLEND_TO_CUTOUT, true},
   {"terrain", "rtx.terrainTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_TERRAIN},
   {"animated_water", "rtx.animatedWaterTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_ANIMATED_WATER},
   {"third_person_player_model", "rtx.playerModelTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_THIRD_PERSON_PLAYER_MODEL},
   {"third_person_player_body", "rtx.playerModelBodyTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_THIRD_PERSON_PLAYER_BODY},
   {"ignore_baked_lighting", "rtx.ignoreBakedLightingTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_IGNORE_BAKED_LIGHTING},
   {"ignore_alpha_channel", "rtx.ignoreAlphaOnTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_IGNORE_ALPHA_CHANNEL},
-  {"ignore_transparency_layer", "rtx.ignoreTransparencyLayerTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_IGNORE_TRANSPARENCY_LAYER},
+  {"ignore_transparency_layer", "rtx.ignoreTransparencyLayerTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_IGNORE_TRANSPARENCY_LAYER, true},
   {"particle_emitter", "rtx.particleEmitterTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_PARTICLE_EMITTER},
   {"smooth_normals", "rtx.smoothNormalsTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_SMOOTH_NORMALS},
   {"hair_cards", "rtx.hairCardTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_HAIR_CARDS},
   {"view_model", "", REMIXAPI_INSTANCE_CATEGORY_BIT_VIEW_MODEL},
-  {"legacy_emissive", "rtx.legacyEmissiveTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_LEGACY_EMISSIVE},
+  {"legacy_emissive", "rtx.legacyEmissiveTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_LEGACY_EMISSIVE, true},
   {"first_person_player_shadow", "", REMIXAPI_INSTANCE_CATEGORY_BIT_FIRST_PERSON_PLAYER_SHADOW},
 };
 std::string trim(std::string value) {
