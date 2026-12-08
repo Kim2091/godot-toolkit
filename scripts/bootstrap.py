@@ -316,6 +316,10 @@ def main():
     if args.target in ["all", "openremix"]: openremix(args.jobs, args.openremix_source, args.openremix_library)
     if args.target in ["all", "test"]:
         run(["ctest", "--test-dir", ROOT / "build", "--output-on-failure"])
+        # A fresh checkout has no .godot folder: Godot loads the editor's
+        # GDExtension only once an import has listed it there.
+        if not (ROOT / "app/.godot/extension_list.cfg").exists():
+            run([godot_binary(), "--headless", "--path", ROOT / "app", "--import"])
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/large_scene_test.gd"])
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/ingestion_smoke.gd"])
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/drop_ingestion_test.gd"])
