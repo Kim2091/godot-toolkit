@@ -1,0 +1,175 @@
+### assets/0_alpha.usda
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Unknown Game"
+        string lightspeed_layer_type = "replacement"
+    }
+    defaultPrim = "RootNode"
+    endTimeCode = 100
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+def Xform "RootNode"
+{
+    def Scope "Looks"
+    {
+        def Material "mat_0123456789ABCDEF"
+        {
+            token outputs:mdl:surface.connect = </RootNode/Looks/mat_0123456789ABCDEF/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uint inputs:alpha_test_type = 7
+                color3f inputs:diffuse_color_constant = (1, 0, 0)
+                asset inputs:diffuse_texture = @2_alpha.dds@
+                uint inputs:filter_mode = 0
+                token outputs:out
+            }
+        }
+
+        def Material "Background"
+        {
+            token outputs:mdl:surface.connect = </RootNode/Looks/Background/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                color3f inputs:diffuse_color_constant = (0, 0, 1)
+                color3f inputs:emissive_color_constant = (0, 0, 1)
+                float inputs:emissive_intensity = 0.3
+                bool inputs:enable_emission = 1
+                token outputs:out
+            }
+        }
+    }
+
+    def DistantLight "Sun"
+    {
+        float inputs:angle = 0.5
+        color3f inputs:color = (1, 1, 1)
+        float inputs:intensity = 0.2
+    }
+
+    def Scope "meshes"
+    {
+        def Xform "mesh_0123456789ABCDEF"
+        {
+            token visibility = "invisible"
+
+            def Mesh "mesh" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                bool doubleSided = 1
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 2, 3]
+                rel material:binding = </RootNode/Looks/mat_0123456789ABCDEF>
+                float3[] normals = [(0, 0, 1)] (
+                    interpolation = "constant"
+                )
+                point3f[] points = [(-0.7, -1, 0), (0.7, -1, 0), (0.7, 1, 0), (-0.7, 1, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "vertex"
+                )
+            }
+        }
+    }
+
+    def Scope "instances"
+    {
+        def Xform "inst_0123456789ABCDEF_0" (
+            prepend references = </RootNode/meshes/mesh_0123456789ABCDEF>
+        )
+        {
+            token visibility = "inherited"
+            double3 xformOp:translate = (-1.7, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+
+            over "mesh"
+            {
+                uint primvars:_remix_metadata:alphaTestCompareOp = 4
+                bool primvars:_remix_metadata:alphaTestEnabled = 1
+                uint primvars:_remix_metadata:alphaTestReferenceValue = 128
+            }
+        }
+
+        def Xform "inst_0123456789ABCDEF_1" (
+            prepend references = </RootNode/meshes/mesh_0123456789ABCDEF>
+        )
+        {
+            token visibility = "inherited"
+
+            over "mesh"
+            {
+                bool primvars:_remix_metadata:alphaBlendEnabled = 1
+                uint primvars:_remix_metadata:dstColorBlendFactor = 7
+                uint primvars:_remix_metadata:srcColorBlendFactor = 6
+            }
+        }
+
+        def Xform "inst_0123456789ABCDEF_2" (
+            prepend references = </RootNode/meshes/mesh_0123456789ABCDEF>
+        )
+        {
+            token visibility = "inherited"
+            double3 xformOp:translate = (1.7, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+
+            over "mesh"
+            {
+                uint primvars:_remix_metadata:alphaTestCompareOp = 0
+                bool primvars:_remix_metadata:alphaTestEnabled = 0
+            }
+        }
+    }
+
+    def Mesh "Background" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        bool doubleSided = 1
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        rel material:binding = </RootNode/Looks/Background>
+        float3[] normals = [(0, 0, 1)] (
+            interpolation = "constant"
+        )
+        point3f[] points = [(-3, -1.5, -0.5), (3, -1.5, -0.5), (3, 1.5, -0.5), (-3, 1.5, -0.5)]
+    }
+}
+
+### assets/1_mod.usda
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Unknown Game"
+        string lightspeed_layer_type = "replacement"
+    }
+    endTimeCode = 100
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+### mod.usda
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Unknown Game"
+        string lightspeed_layer_type = "replacement"
+    }
+    endTimeCode = 100
+    metersPerUnit = 1
+    startTimeCode = 0
+    subLayers = [
+        @assets/1_mod.usda@,
+        @assets/0_alpha.usda@
+    ]
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
