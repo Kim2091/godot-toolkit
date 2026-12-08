@@ -13,7 +13,7 @@ using editor::Json;
 namespace fs = std::filesystem;
 PXR_NAMESPACE_USING_DIRECTIVE
 namespace {
-void check(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
+void check(bool condition, const std::string& message) { if (!condition) throw std::runtime_error(message); }
 std::string text(const fs::path& path) { std::ifstream file(path); return {std::istreambuf_iterator<char>(file), {}}; }
 Json field(editor::Document& doc, const std::string& path, const std::string& name) {
   const auto inspected = doc.inspect(path);
@@ -51,13 +51,14 @@ int main() {
     // instance flags the viewport submits.
     {
       size_t categories = 0;
-      for (const auto& f : doc.inspect(mesh)["authoring"]["fields"])
+      const auto inspected = doc.inspect(mesh);
+      for (const auto& f : inspected["authoring"]["fields"])
         if (f["group"] == "Remix Categories") {
           ++categories;
           check(f["property"].get<std::string>().rfind("remix_category:", 0) == 0 && f["type"] == "bool" && f.contains("tooltip"),
                 "Remix categories are tooltipped booleans");
         }
-      check(categories == 25, "All 25 of RTX Remix's mesh categories are offered");
+      check(categories == 25, "All 25 of RTX Remix's mesh categories are offered, not " + std::to_string(categories));
       const auto before = doc.scene()["meshes"][0]["surfaces"][0]["category_flags"];
       set(mesh, "remix_category:hair_cards", true);
       check(field(doc, mesh, "remix_category:hair_cards")["overridden"].get<bool>(), "A category edit lands in the edit layer");
@@ -244,7 +245,8 @@ int main() {
     {
       const auto fresh = doc.dispatch({{"op", "add_light"}, {"type", "SphereLight"}})["selection"].get<std::string>();
       set(fresh, "inputs:shaping:ies:file", (root / "fixture.ies").string());
-      for (const auto& rendered : doc.scene()["lights"]) if (rendered["id"] == fresh)
+      const auto rendered_scene = doc.scene();
+      for (const auto& rendered : rendered_scene["lights"]) if (rendered["id"] == fresh)
         check(rendered["cone_angle"] == 180, "An IES profile must not narrow a light to the shaping API's fallback cone");
       doc.undo(); doc.undo();
     }
