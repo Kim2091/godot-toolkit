@@ -665,7 +665,8 @@ std::vector<std::string> paste_nodes(const UsdStageRefPtr& stage, const Catalogu
     renamed[item.value("name", std::string())] = name;
     created.push_back(name);
     auto node = graph.GetChild(TfToken(name));
-    for (auto it = item.value("values", Json::object()).begin(); it != item.value("values", Json::object()).end(); ++it) {
+    const auto values = item.value("values", Json::object());
+    for (auto it = values.begin(); it != values.end(); ++it) {
       const auto usd_type = it.value().value("usd_type", std::string("token"));
       auto attr = node.GetAttribute(TfToken(it.key()));
       if (!attr || attr.GetTypeName().GetAsToken().GetString() != usd_type) {
@@ -674,7 +675,8 @@ std::vector<std::string> paste_nodes(const UsdStageRefPtr& stage, const Catalogu
       }
       if (!it.value()["value"].is_null()) attr.Set(usd_value(usd_type, it.value()["value"]));
     }
-    for (auto it = item.value("targets", Json::object()).begin(); it != item.value("targets", Json::object()).end(); ++it) {
+    const auto targets = item.value("targets", Json::object());
+    for (auto it = targets.begin(); it != targets.end(); ++it) {
       auto rel = node.GetRelationship(TfToken(it.key()));
       if (!rel) rel = node.CreateRelationship(TfToken(it.key()), true);
       SdfPathVector targets;
@@ -684,7 +686,8 @@ std::vector<std::string> paste_nodes(const UsdStageRefPtr& stage, const Catalogu
   }
   for (const auto& item : clipboard.value("nodes", Json::array())) {
     auto node = graph.GetChild(TfToken(renamed[item.value("name", std::string())]));
-    for (auto it = item.value("wires", Json::object()).begin(); it != item.value("wires", Json::object()).end(); ++it) {
+    const auto wires = item.value("wires", Json::object());
+    for (auto it = wires.begin(); it != wires.end(); ++it) {
       SdfPath source;
       if (it.value().contains("node")) {
         const auto found = renamed.find(it.value()["node"].get<std::string>());
