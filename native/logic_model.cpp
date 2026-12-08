@@ -249,9 +249,91 @@ void Catalogue::add_ogn(const Json& document) {
   }
 }
 
+Json OptionInfo::json() const {
+  return {{"name", name}, {"type", type}, {"default", default_value}, {"write_class", write_class}, {"blends", blends},
+    {"write_reason", write_reason}};
+}
+
+bool GameValueInfo::matches(const std::string& name) const {
+  if (!key.empty() && key.back() == '*') return name.compare(0, key.size() - 1, key, 0, key.size() - 1) == 0;
+  return name == key;
+}
+
+Json GameValueInfo::json() const {
+  return {{"key", key}, {"type", type}, {"meaning", meaning}, {"reader", reader}, {"enabled_by", enabled_by}};
+}
+
+namespace {
+std::string text_of(const Json& object, const char* key) {
+  const auto found = object.find(key);
+  return found != object.end() && found->is_string() ? found->get<std::string>() : std::string();
+}
+}
+
+// meta.features, options and gameValues of remix-logic-catalogue.json
+// (rtx_graph_catalogue_writer.cpp).
+void Catalogue::add_runtime_sections(const Json& document) {
+  if (document.contains("meta")) {
+    const auto& meta = document["meta"];
+    if (!meta.is_object()) throw std::runtime_error("The catalogue's meta must be an object");
+    if (meta.contains("features")) {
+      if (!meta["features"].is_object()) throw std::runtime_error("The catalogue's meta.features must be an object");
+      for (auto it = meta["features"].begin(); it != meta["features"].end(); ++it)
+        if (it.value().is_boolean()) features_[it.key()] = it.value().get<bool>();
+    }
+  }
+  if (document.contains("options")) {
+    if (!document["options"].is_array()) throw std::runtime_error("The catalogue's options must be an array");
+    for (const auto& entry : document["options"]) {
+      if (!entry.is_object() || !entry.contains("name") || !entry["name"].is_string())
+        throw std::runtime_error("Each option of the catalogue must be an object with a name");
+      OptionInfo option;
+      option.name = entry["name"].get<std::string>();
+      option.type = text_of(entry, "type");
+      option.default_value = text_of(entry, "default");
+      option.write_class = text_of(entry, "writeClass");
+      option.blends = entry.contains("blends") && entry["blends"].is_boolean() && entry["blends"].get<bool>();
+      option.write_reason = text_of(entry, "writeReason");
+      option.description = text_of(entry, "description");
+      options_[option.name] = std::move(option);
+    }
+  }
+  if (document.contains("gameValues")) {
+    if (!document["gameValues"].is_array()) throw std::runtime_error("The catalogue's gameValues must be an array");
+    for (const auto& entry : document["gameValues"]) {
+      if (!entry.is_object() || !entry.contains("key") || !entry["key"].is_string())
+        throw std::runtime_error("Each game value of the catalogue must be an object with a key");
+      game_values_.push_back({entry["key"].get<std::string>(), text_of(entry, "type"), text_of(entry, "meaning"),
+        text_of(entry, "reader"), text_of(entry, "enabledBy")});
+    }
+  }
+}
+
+std::optional<bool> Catalogue::feature(const std::string& name) const {
+  const auto found = features_.find(name);
+  return found == features_.end() ? std::nullopt : std::optional<bool>(found->second);
+}
+
+const OptionInfo* Catalogue::option(const std::string& name) const {
+  const auto found = options_.find(name);
+  return found == options_.end() ? nullptr : &found->second;
+}
+
+const GameValueInfo* Catalogue::game_value(const std::string& key) const {
+  for (const auto& value : game_values_) if (value.key == key) return &value;  // an exact key before a pattern
+  for (const auto& value : game_values_) if (value.matches(key)) return &value;
+  return nullptr;
+}
+
 Catalogue Catalogue::from_folder(const std::filesystem::path& folder) {
   if (!std::filesystem::is_directory(folder)) throw std::runtime_error("No logic catalogue folder: " + folder.string());
   Catalogue catalogue;
+  const auto runtime_catalogue = folder / "remix-logic-catalogue.json";
+  if (std::filesystem::is_regular_file(runtime_catalogue)) {
+    std::ifstream stream(runtime_catalogue);
+    try { catalogue = from_json(Json::parse(stream)); }
+    catch (const std::exception& error) { throw std::runtime_error("Could not read " + runtime_catalogue.string() + ": " + error.what()); }
+  }
   std::vector<std::filesystem::path> files;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
     if (entry.is_regular_file() && entry.path().extension() == ".ogn") files.push_back(entry.path());
@@ -267,9 +349,35 @@ Catalogue Catalogue::from_folder(const std::filesystem::path& folder) {
 }
 
 Catalogue Catalogue::from_json(const Json& document) {
+  if (!document.is_object()) throw std::runtime_error("A Remix Logic catalogue must be a JSON object");
   Catalogue catalogue;
-  if (document.contains("components") && document["components"].is_object()) catalogue.add_ogn(document["components"]);
-  else catalogue.add_ogn(document);
+  if (document.contains("components")) {
+    const auto& components = document["components"];
+    if (components.is_object()) catalogue.add_ogn(components);
+    else if (components.is_array()) {
+      // The runtime's form: one single-key object per component.
+      for (const auto& entry : components) {
+        if (!entry.is_object() || entry.size() != 1 || !entry.begin().value().is_object())
+          throw std::runtime_error("Each entry of the catalogue's components must be one {\"<type>\": {...}} object");
+        catalogue.add_ogn(entry);
+      }
+    } else throw std::runtime_error("The catalogue's components must be an array or an object");
+    catalogue.add_runtime_sections(document);
+    return catalogue;
+  }
+  // A bare .ogn document: every key a dotted component type, every value its schema.
+  const bool ogn = !document.empty() && std::all_of(document.items().begin(), document.items().end(), [](const auto& item) {
+    const auto& body = item.value();
+    return item.key().find('.') != std::string::npos && body.is_object() &&
+           (body.contains("inputs") || body.contains("outputs") || body.contains("version") || body.contains("uiName"));
+  });
+  if (!ogn) {
+    std::string found;
+    for (auto it = document.begin(); it != document.end() && found.size() < 80; ++it) found += (found.empty() ? "" : ", ") + it.key();
+    throw std::runtime_error("Not a Remix Logic catalogue: expected remix-logic-catalogue.json ({\"components\": [...]}) or a .ogn document "
+                             "({\"lightspeed.trex.logic.<Name>\": {...}}), found the keys " + (found.empty() ? std::string("(none)") : found));
+  }
+  catalogue.add_ogn(document);
   return catalogue;
 }
 
@@ -281,7 +389,10 @@ const Component* Catalogue::find(const std::string& type) const {
 Json Catalogue::json() const {
   Json list = Json::array();
   for (const auto& [type, component] : components_) list.push_back(component.json());
-  return {{"source", source}, {"components", list}};
+  Json options = Json::array(), game_values = Json::array();
+  for (const auto& [name, option] : options_) options.push_back(option.json());
+  for (const auto& value : game_values_) game_values.push_back(value.json());
+  return {{"source", source}, {"components", list}, {"features", features_}, {"options", options}, {"game_values", game_values}};
 }
 
 Json Problem::json() const {
@@ -302,7 +413,7 @@ Analysis analyze(const Graph& graph, const Catalogue& catalogue) {
     report("error", "point_instancer", "", "", "Inside the PointInstancer " + graph.point_instancer + ": RTX Remix does not run graphs there. Move the graph out of it.");
   if (graph.anchor.empty()) {
     if (graph.global)
-      report("note", "global_graph", "", "", "An always-on graph (/RootNode/logic). Only a Remix Plus runtime with global graphs runs it; others ignore it.");
+      report("note", "global_graph", "", "", "An always-on graph (/RootNode/logic). Only a Remix Plus runtime with global graphs runs it; others ignore it."); others ignore it.");
     else
       report("error", "not_attached", "", "", "Not inside a mesh or light replacement (/RootNode/meshes/mesh_<hash> or /RootNode/lights/light_<hash>): the graph never runs. Create it on a mesh or light.");
   }
@@ -546,6 +657,7 @@ Analysis analyze(const Graph& graph, const Catalogue& catalogue) {
     }
     result.order.push_back(node.name);
   }
+
   return result;
 }
 

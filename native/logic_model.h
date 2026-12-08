@@ -72,22 +72,61 @@ struct Component {
   Json json() const;
 };
 
+// An RTX option as the runtime's catalogue lists it, with the class of write a
+// graph may make to it (rtx_graph_option_write_policy.h classifyOptionWrite).
+struct OptionInfo {
+  std::string name;
+  std::string type;           // "bool", "int", "float", "float2", "float3", "float4", "int2", "string", "hash set"...
+  std::string default_value;  // in .conf syntax
+  std::string write_class;    // "blend", "step", "costly" or "refused"
+  bool blends = false;
+  std::string write_reason, description;
+  Json json() const;
+};
+// A game value key the runtime reads (rtx_graph_game_values.inl). A key ending
+// in '*' is a pattern.
+struct GameValueInfo {
+  std::string key;
+  std::string type;  // "number", "bool" or "text"
+  std::string meaning, reader, enabled_by;
+  bool matches(const std::string& name) const;
+  Json json() const;
+};
+
 class Catalogue {
 public:
   // One .ogn document: {"lightspeed.trex.logic.X": {...}}.
   void add_ogn(const Json& document);
-  // Every *.ogn file in a folder, searched recursively.
+  // Every *.ogn file in a folder, searched recursively. A remix-logic-catalogue.json
+  // in the folder adds its features, options and game values.
   static Catalogue from_folder(const std::filesystem::path& folder);
-  // A catalogue document: {"components": {"<type>": <ogn body>, ...}, ...}
-  // (the runtime's planned remix-logic-catalogue.json) or a bare .ogn document.
+  // The runtime's remix-logic-catalogue.json: {"meta": {...}, "components":
+  // [{"<type>": <ogn body>}, ...], "options": [...], "gameValues": [...]}.
+  // "components" may also be one object of every type. A bare .ogn document
+  // ({"lightspeed.trex.logic.X": {...}}) is read as one component; any other
+  // shape throws.
   static Catalogue from_json(const Json& document);
   const Component* find(const std::string& type) const;
   bool empty() const { return components_.empty(); }
   size_t size() const { return components_.size(); }
+  // meta.features of the catalogue JSON; empty when the catalogue came from .ogn files alone.
+  const std::map<std::string, bool>& features() const { return features_; }
+  // A feature's state, or nullopt when the catalogue does not say.
+  std::optional<bool> feature(const std::string& name) const;
+  // Empty when the catalogue came from .ogn files alone: then option names and
+  // game value keys are not checked.
+  const std::map<std::string, OptionInfo>& options() const { return options_; }
+  const OptionInfo* option(const std::string& name) const;
+  const std::vector<GameValueInfo>& game_values() const { return game_values_; }
+  const GameValueInfo* game_value(const std::string& key) const;
   Json json() const;
   std::string source;
 private:
+  void add_runtime_sections(const Json& document);
   std::map<std::string, Component> components_;
+  std::map<std::string, bool> features_;
+  std::map<std::string, OptionInfo> options_;
+  std::vector<GameValueInfo> game_values_;
 };
 
 // A graph as read from USD. Paths are absolute USD paths.

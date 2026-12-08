@@ -3,6 +3,7 @@
 // the Remix Logic plan). Each case names the parser behaviour it predicts.
 #include "logic_model.h"
 #include <algorithm>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -77,6 +78,44 @@ int main() {
         {"inputs", {{"x", {{"type", "float"}, {"default", 1.0}}}}}}}}}};
       const auto small = Catalogue::from_json(document);
       check(small.size() == 1 && small.find("lightspeed.trex.logic.Test")->version == 2, "Catalogue documents");
+      check(Catalogue::from_json(document["components"]).size() == 1, "A bare .ogn document");
+    }
+    // The runtime's remix-logic-catalogue.json (trimmed from dxvk-remix dev-batch
+    // src/ogn/remix-logic-catalogue.json): components as an array of
+    // single-key objects, then meta.features, options and gameValues.
+    {
+      std::ifstream input(std::string(FIXTURE_DIR) + "/logic/remix-logic-catalogue-trimmed.json");
+      const auto document = Json::parse(input);
+      const auto runtime = Catalogue::from_json(document);
+      check(runtime.size() == 7 && runtime.find("lightspeed.trex.logic.RtxOptionWriteNumber") &&
+            !runtime.find("meta") && !runtime.find("lightspeed.trex.logic.meta"), "The array form gives one component per entry, and no bogus meta");
+      check(runtime.find("lightspeed.trex.logic.Add")->find("inputs:a")->flexible, "Components of the array form are read in full");
+      check(runtime.feature("optionWrites") == std::optional<bool>(true) && runtime.feature("globalGraphs") == std::optional<bool>(true) &&
+            !runtime.feature("noSuchFeature"), "meta.features");
+      check(runtime.options().size() == 8, "Options");
+      const auto* writes = runtime.option("rtx.graph.enableOptionWrites");
+      check(writes && writes->type == "bool" && writes->write_class == "refused" && !writes->write_reason.empty() && writes->default_value == "False",
+            "An option's type, default, write class and reason");
+      check(runtime.option("rtx.advanceTime")->write_class == "costly" && runtime.option("rtx.accel.tlasRefitMovedFraction")->blends, "Costly and blending options");
+      check(!runtime.option("rtx.tonemap.tonemapOperator"), "Unknown options");
+      check(runtime.game_values().size() == 13 && runtime.game_value("__sky.exposureBias")->type == "number" &&
+            runtime.game_value("logic.door")->key == "logic.*" && runtime.game_value("anything")->key == "*", "Game values and their patterns");
+      const auto json = runtime.json();
+      check(json["features"]["gameValueWrites"] == true && json["options"].size() == 8 && json["options"][0].contains("write_class") &&
+            json["game_values"].size() == 13, "The catalogue JSON the editor reads");
+      // The object form of components with the runtime's other sections.
+      Json object_form = document;
+      object_form["components"] = Json::object();
+      for (const auto& entry : document["components"]) object_form["components"].update(entry);
+      const auto from_object = Catalogue::from_json(object_form);
+      check(from_object.size() == 7 && from_object.options().size() == 8, "The object form of components");
+      // Unknown shapes fail loudly instead of reading as one .ogn.
+      auto throws = [](const Json& bad) { try { Catalogue::from_json(bad); } catch (const std::exception&) { return true; } return false; };
+      check(throws(Json{{"meta", document["meta"]}, {"options", document["options"]}}), "A catalogue without components");
+      check(throws(Json{{"components", "Add"}}) && throws(Json{{"components", Json::array({1})}}) &&
+            throws(Json{{"components", Json::array({Json{{"a.B", Json::object()}, {"a.C", Json::object()}}})}}), "Malformed components");
+      check(throws(Json{{"components", Json::array()}, {"options", Json::object()}}), "Malformed options");
+      check(throws(Json::array()) && throws(Json{{"Add", {{"inputs", Json::object()}}}}) && throws(Json{{"lightspeed.trex.logic.X", 1}}), "Not a catalogue");
     }
     check(kind_from_token_text("(1, 2, 3)") == Kind::Float3 && kind_from_token_text("0x7EE8A758D19681A5") == Kind::Hash &&
           kind_from_token_text("0.5") == Kind::Float && kind_from_token_text("3") == Kind::Float && kind_from_token_text("ALT, F") == Kind::String,
