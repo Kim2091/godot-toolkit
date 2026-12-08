@@ -104,8 +104,9 @@ inline Support detect(QueryStructSupportFn query, const std::function<uint32_t(c
 
 // Remix Plus's own material extensions for one material of the scene JSON
 // (scene.cpp material_json, its remix_plus object), each where the runtime
-// reads it. Opaque materials only. Keep it at a stable address: link() chains
-// pointers to its members.
+// reads it. The sprite sheet struct serves both surface models (the runtime
+// reads it for its translucent materials too); the others are opaque only.
+// Keep it at a stable address: link() chains pointers to its members.
 struct MaterialChain {
   SpriteSheetExt sprite_sheet{};
   remixapi_MaterialInfoOpaqueAlbedoTintEXT albedo_tint{};
@@ -136,14 +137,17 @@ inline float finite(float v, float fallback, float low, float high) { return std
 // ranges the runtime accepts.
 inline void fill_material(const Json& material, const Support& support, MaterialChain& out) {
   out.order.clear();
-  if (support.empty() || material.value("kind", std::string("opaque")) == "translucent") return;
+  if (support.empty()) return;
   const auto plus = material.value("remix_plus", Json::object());
   const auto unit = [](const Json& v, float fallback) { return finite(v.is_number() ? v.get<float>() : fallback, fallback, 0, 1); };
   const auto add = [&](auto& ext, remixapi_StructType type) { ext.sType = type; out.order.push_back(type); };
+  // Chained first for every surface model, so an opaque material's chain keeps
+  // the order the worker always sent.
   if (plus.value("emission_animated_only", false) && support.reads(sprite_sheet_type)) {
     out.sprite_sheet.emissionAnimatedOnly = 1;
     add(out.sprite_sheet, sprite_sheet_type);
   }
+  if (material.value("kind", std::string("opaque")) == "translucent") return;
   if (const auto tint = plus.find("albedo_tint"); tint != plus.end() && tint->size() == 3 &&
       support.reads(REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT)) {
     out.albedo_tint.albedoTint = {finite((*tint)[0], 1, 0, 16), finite((*tint)[1], 1, 0, 16), finite((*tint)[2], 1, 0, 16)};

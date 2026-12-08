@@ -47,6 +47,27 @@ int main() {
     check(field(doc, mesh, "doubleSided")["value"] == false, "Reset must reveal the inherited default");
     doc.undo(); check(field(doc, mesh, "doubleSided")["value"] == true, "Reset must be undoable");
     doc.redo(); check(field(doc, mesh, "doubleSided")["value"] == false, "Reset redo");
+    // Every category RTX Remix reads from a mod's mesh is editable, and reaches the
+    // instance flags the viewport submits.
+    {
+      size_t categories = 0;
+      for (const auto& f : doc.inspect(mesh)["authoring"]["fields"])
+        if (f["group"] == "Remix Categories") {
+          ++categories;
+          check(f["property"].get<std::string>().rfind("remix_category:", 0) == 0 && f["type"] == "bool" && f.contains("tooltip"),
+                "Remix categories are tooltipped booleans");
+        }
+      check(categories == 25, "All 25 of RTX Remix's mesh categories are offered");
+      check(field(doc, mesh, "remix_category:hair_cards")["runtimes"] == Json::array({"remix", "remix_plus"}) &&
+              !field(doc, mesh, "remix_category:sky").contains("runtimes"),
+            "Categories OpenRemix ignores are dimmed under it; the others are not");
+      const auto before = doc.scene()["meshes"][0]["surfaces"][0]["category_flags"];
+      set(mesh, "remix_category:hair_cards", true);
+      check(field(doc, mesh, "remix_category:hair_cards")["overridden"].get<bool>(), "A category edit lands in the edit layer");
+      check(doc.scene()["meshes"][0]["surfaces"][0]["category_flags"] != before, "A category edit reaches the viewport's instance flags");
+      doc.undo();
+      check(doc.scene()["meshes"][0]["surfaces"][0]["category_flags"] == before, "A category edit is undoable");
+    }
     set(shader, "inputs:metallic_constant", 0.8);
     check(std::abs(doc.scene()["materials"][0]["metallic"].get<float>() - 0.8f) < 0.001, "Omitted shader inputs must be authorable");
     set(material, "inputs:wrap_mode_u", 2);
@@ -58,6 +79,22 @@ int main() {
       bool rejected = false;
       try { set(shader, "inputs:texture_scale", Json::array({1.0, 1.0, 1.0})); } catch (const std::exception&) { rejected = true; }
       check(rejected, "A two-value input rejects three");
+    }
+    // Remix Flags are read by the game's runtime from the mod only: authored, and
+    // nothing in the material the viewport submits changes.
+    {
+      const auto before = doc.scene()["materials"][0];
+      set(shader, "inputs:ignore_material", true);
+      set(shader, "inputs:preload_textures", true);
+      check(field(doc, shader, "inputs:ignore_material")["value"] == true && field(doc, shader, "inputs:ignore_material")["overridden"].get<bool>() &&
+              field(doc, shader, "inputs:preload_textures")["group"] == "Remix Flags",
+            "Remix Flags are authorable");
+      check(field(doc, shader, "inputs:ignore_material")["previewed"] == false &&
+              field(doc, shader, "inputs:preload_textures")["runtimes"] == Json::array({"remix", "remix_plus"}),
+            "Remix Flags say they show in game only");
+      check(doc.scene()["materials"][0] == before, "Remix Flags leave the viewport's material unchanged");
+      doc.undo(); doc.undo();
+      check(field(doc, shader, "inputs:ignore_material")["value"] == false, "Remix Flags are undoable");
     }
     set(shader, "inputs:clear_coat_weight", 0.75);
     check(std::abs(field(doc, shader, "inputs:clear_coat_weight")["value"].get<float>() - 0.75f) < 0.001, "Clear coat weight is authorable");
@@ -125,6 +162,16 @@ int main() {
     set(shader, "inputs:thin_walled", true); set(shader, "inputs:transmittance_measurement_distance", 4);
     glass = doc.scene()["materials"][0];
     check(glass["thin_walled"] == true && glass["transmittance_distance"] == 4, "Translucent body controls reach the renderer snapshot");
+    // AperturePBR_Translucent animates its emissive map alone too (Remix Plus).
+    check(field(doc, shader, "inputs:enable_emission_animated_only")["group"] == "Animation" &&
+            field(doc, shader, "inputs:enable_emission_animated_only")["requires"] == "sprite_sheet", "Glass offers emission-only animation");
+    check(field(doc, shader, "inputs:ignore_material")["group"] == "Remix Flags" && field(doc, shader, "inputs:preload_textures")["group"] == "Remix Flags",
+          "Glass has the Remix Flags");
+    check(glass["remix_plus"]["emission_animated_only"] == false, "Emission-only animation is off on glass until authored");
+    set(shader, "inputs:enable_emission_animated_only", true);
+    check(doc.scene()["materials"][0]["remix_plus"]["emission_animated_only"] == true, "Emission-only animation on glass reaches the viewport");
+    doc.undo();
+    check(doc.scene()["materials"][0]["remix_plus"]["emission_animated_only"] == false, "Emission-only animation on glass is undoable");
     doc.dispatch({{"op", "set_material_model"}, {"path", material}, {"model", "opaque"}});
     check(doc.scene()["materials"][0]["kind"] == "opaque", "Materials convert back to opaque");
     doc.undo(); check(doc.scene()["materials"][0]["kind"] == "translucent", "Surface model undo");

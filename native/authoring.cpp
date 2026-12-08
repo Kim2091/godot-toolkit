@@ -74,9 +74,43 @@ Json fields_for(const UsdPrim& selected) {
   }
   if (UsdGeomMesh(selected)) {
     add("doubleSided", "Double-sided", "Object", "bool", false, 0, 1, "bool");
-    add("remix_category:ignore_alpha_channel", "Ignore alpha channel", "Remix Categories", "bool", false, 0, 1, "bool");
-    add("remix_category:alpha_blend_to_cutout", "Force cutout", "Remix Categories", "bool", false, 0, 1, "bool")
-      ["tooltip"] = "Render blended surfaces as cutouts using Remix's global cutout threshold.";
+    // Every category RTX Remix reads from a mod's mesh (its remix_category_names.h),
+    // in its order. The viewport composes them with the capture's (capture_categories.cpp)
+    // for every renderer; OpenRemix acts on the ones marked.
+    struct Category { const char* name; const char* label; const char* tooltip; bool openremix; };
+    static constexpr Category categories[] = {
+      {"world_ui", "World UI", "A UI element placed in the scene, moving in 3D space rather than on the screen.", false},
+      {"world_matte", "World matte", "The background behind a changing world UI element: pushed back behind it.", false},
+      {"sky", "Sky", "Part of the sky: drawn as far away at all times, with no parallax.", true},
+      {"ignore", "Ignore", "Skipped: not drawn and not ray traced, for raster effects or geometry unsuited to ray tracing.", true},
+      {"ignore_lights", "Ignore lights", "Lights drawn with this are not ray traced.", false},
+      {"ignore_anti_culling", "Ignore anti-culling", "Kept alive by anti-culling where the game's culling differs from Remix's.", false},
+      {"ignore_motion_blur", "Ignore motion blur", "No motion blur on this mesh.", false},
+      {"ignore_opacity_micromap", "Ignore opacity micromap", "No opacity micromap is built for this mesh.", false},
+      {"ignore_alpha_channel", "Ignore alpha channel", "Draw as opaque, ignoring the texture's alpha.", true},
+      {"hidden", "Hidden", "Not drawn, but still captured: hides an object until it is replaced. Ignore is cheaper.", true},
+      {"particle", "Particle", "A billboard-like blended particle, rendered with Remix's cheaper particle method.", false},
+      {"beam", "Beam", "A particle or emissive sheet shaped like a beam (a laser), turned about its axis in reflections.", false},
+      {"decal_Static", "Decal", "Blended over the surface beneath it, with a small offset against coplanar geometry.", true},
+      {"decal_dynamic", "Dynamic decal", "Deprecated in Remix: use Decal. A spawned decal such as a bullet hole, offset per quad.", true},
+      {"decal_single_offset", "Single offset decal", "Deprecated in Remix: use Decal. One shared offset for the whole draw.", true},
+      {"decal_no_offset", "No offset decal", "Deprecated in Remix: use Decal. A decal the game already offsets from its surface.", true},
+      {"alpha_blend_to_cutout", "Force cutout", "Render blended surfaces as cutouts using Remix's global cutout threshold.", false},
+      {"terrain", "Terrain", "Baked with the other terrain textures into one terrain texture for ray tracing.", true},
+      {"animated_water", "Animated water", "Animates its normals as basic water (with rtx.opaqueMaterial.layeredWaterNormalEnable).", false},
+      {"third_person_player_model", "Third-person player model", "Part of the third-person player: in shadows and reflections, not in the camera's view.", true},
+      {"third_person_player_body", "Third-person player body", "The third-person player's body, with Third-person player model: the anchor for nearby parts.", true},
+      {"ignore_baked_lighting", "Ignore baked lighting", "Drops the game's texture factor and vertex colours, where they hold baked lighting.", false},
+      {"particle_emitter", "Particle emitter", "Emits particles that take this mesh's material.", false},
+      {"smooth_normals", "Smooth normals", "Smooth normals are made for this mesh on the GPU, for geometry that lacks them.", false},
+      {"hair_cards", "Hair cards", "Alpha-tested hair cards: fine detail kept, drawn as cutouts, no backface culling.", false},
+    };
+    for (const auto& category : categories) {
+      const auto name = std::string("remix_category:") + category.name;
+      auto& field = add(name.c_str(), category.label, "Remix Categories", "bool", false, 0, 1, "bool");
+      field["tooltip"] = std::string(category.tooltip) + (category.openremix ? " Remix, Remix Plus and OpenRemix." : " Remix and Remix Plus; OpenRemix ignores it.");
+      if (!category.openremix) field["runtimes"] = Json::array({"remix", "remix_plus"});
+    }
   }
   if (UsdLuxLightAPI(selected)) {
     // Captured lights keep their brightness in their colour (Remix captures author
@@ -196,6 +230,9 @@ Json fields_for(const UsdPrim& selected) {
       ["tooltip"] = "Frames per second of the sprite sheet across all textures. Zero turns animation off.";
     add("inputs:sprite_sheet_cols", "Sprite Sheet Columns", "Animation", "int", 1, 1, 255);
     add("inputs:sprite_sheet_rows", "Sprite Sheet Rows", "Animation", "int", 1, 1, 255);
+    // AperturePBR_Opacity and AperturePBR_Translucent both have it. OpenRemix reads it on neither.
+    remix_plus(toggle("inputs:enable_emission_animated_only", "Animate Emission Only", "Animation"), "sprite_sheet")
+      ["tooltip"] = "Play the sprite sheet on the emissive map only; the other maps keep the whole texture. Remix Plus.";
   };
   auto filtering = [&] {
     auto& filter = add("inputs:filter_mode", "Texture Filtering Mode", "Filtering", "uint", 1);
@@ -205,6 +242,18 @@ Json fields_for(const UsdPrim& selected) {
       auto& wrap = add(name.c_str(), axis[0] == 'u' ? "Wrap Mode U" : "Wrap Mode V", "Filtering", "uint", 1);
       choices(wrap, {0, 1, 2, 3}, {"Clamp", "Repeat", "Mirrored Repeat", "Clip"});
     }
+  };
+  // AperturePBR's "Remix Flags", which RTX Remix reads from a mod when it loads the
+  // material (rtx_mod_usd.cpp processMaterial). No API field carries them, and
+  // OpenRemix reads neither, so the viewport does not show them.
+  auto remix_flags = [&] {
+    auto in_game_only = [](Json& field) { field["runtimes"] = Json::array({"remix", "remix_plus"}); field["previewed"] = false; };
+    auto& ignore = toggle("inputs:ignore_material", "Ignore Material", "Remix Flags");
+    ignore["tooltip"] = "The game skips every object and replacement drawn with this material. Remix and Remix Plus, in game only; OpenRemix ignores it.";
+    in_game_only(ignore);
+    auto& preload = toggle("inputs:preload_textures", "Preload Textures", "Remix Flags");
+    preload["tooltip"] = "Load this material's textures at full quality at once, without streaming. Costs video memory: keep it for brief materials that matter, such as portals. Remix and Remix Plus, in game only; OpenRemix ignores it.";
+    in_game_only(preload);
   };
   // OpenRemix's material extensions as openremix:* attributes (its
   // docs/features/usd-material-extensions.md); other runtimes ignore them.
@@ -234,6 +283,7 @@ Json fields_for(const UsdPrim& selected) {
     shared();
     filtering();
     normal("Normal");
+    remix_flags();
     only(add("openremix:fog:start", "Fog Start", "Water Fog", "float", 0.f, 0, 1e6),
          "Depth inside the body, in world units, where what lies behind starts fading into its colour. Needs thin-walled off and a measurement distance.");
     only(add("openremix:fog:end", "Fog End", "Water Fog", "float", 0.f, 0, 1e6),
@@ -273,8 +323,6 @@ Json fields_for(const UsdPrim& selected) {
   iridescence();
   emission("Emissive Mask Map");
   shared();
-  remix_plus(toggle("inputs:enable_emission_animated_only", "Animate Emission Only", "Animation"), "sprite_sheet")
-    ["tooltip"] = "Play the sprite sheet on the emissive map only; the other maps keep the whole texture. Remix Plus.";
   // Texture transform (Remix Plus): applied to every map of the material.
   auto& scale = add("inputs:texture_scale", "Scale", "Texture Transform", "float2", {1, 1}, -65504, 65504, "vector");
   scale["axes"] = {"U", "V"};
@@ -295,12 +343,15 @@ Json fields_for(const UsdPrim& selected) {
     ["tooltip"] = "A second, glossy layer over the material, like lacquer or varnish. 0 turns it off. Remix Plus.";
   remix_plus(add("inputs:clear_coat_roughness", "Clear Coat Roughness", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
     ["tooltip"] = "The coat's roughness. Lacquer is about 0.02 to 0.1. Remix Plus.";
+  // Remix Plus takes the pearlescent tint through its API only: it does not read
+  // pearlescent_* from a mod yet. Drop the "viewport only" note once it does.
+  constexpr const char* pearl_only = " Remix Plus, viewport only until the runtime reads it from a mod.";
   remix_plus(add("inputs:pearlescent_color", "Pearlescent Color", "Clear Coat", "color3f", {0, 0, 0}, 0, 1, "color"), "clear_coat")
-    ["tooltip"] = "The colour the albedo turns to at grazing angles. Remix Plus.";
+    ["tooltip"] = std::string("The colour the albedo turns to at grazing angles.") + pearl_only;
   remix_plus(add("inputs:pearlescent_weight", "Pearlescent Weight", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
-    ["tooltip"] = "How far the albedo turns to the pearlescent colour at grazing angles. 0 turns it off. Remix Plus.";
+    ["tooltip"] = std::string("How far the albedo turns to the pearlescent colour at grazing angles. 0 turns it off.") + pearl_only;
   remix_plus(add("inputs:pearlescent_exponent", "Pearlescent Falloff", "Clear Coat", "float", 3.f, 0.1, 32), "clear_coat")
-    ["tooltip"] = "Higher keeps the tint nearer the silhouette. Remix Plus.";
+    ["tooltip"] = std::string("Higher keeps the tint nearer the silhouette.") + pearl_only;
   // Metalness from a specular map (Remix Plus spec/gloss): with a smoothness-in-green roughness map, whose red holds the specular level.
   remix_plus(add("inputs:specular_metal_strength", "Metal From Specular", "Specular Map", "float", 0.f, 0, 1), "spec_gloss")
     ["tooltip"] = "Derive metalness from the specular level in the roughness map's red channel (needs Smoothness in green). 0 turns it off. Remix Plus.";
@@ -382,6 +433,7 @@ Json fields_for(const UsdPrim& selected) {
   add("inputs:alpha_test_reference_value", "Alpha Test Reference Value", "Alpha Blending", "float", 0.f, 0, 255)
     ["disabled_by"] = "inputs:use_legacy_alpha_state";
   filtering();
+  remix_flags();
   texture("inputs:height_texture", "Height Map", "Displacement")
     ["tooltip"] = "0 is the lowest point and 1 the highest. A value of inwards / (inwards + outwards) keeps the triangle's original height.";
   add("inputs:displace_in", "Inwards Displacement", "Displacement", "float", 0.05f, 0, 0.2)
