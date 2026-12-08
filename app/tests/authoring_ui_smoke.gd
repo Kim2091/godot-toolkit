@@ -114,6 +114,24 @@ func run() -> void:
 	app._select(MESH)
 	var radius_id := MATERIAL + "/Shader|inputs:subsurface_radius"
 	check(inspector.controls.has(MATERIAL + "/Shader|inputs:subsurface_diffusion_profile") and inspector.controls.has(MATERIAL + "/Shader|inputs:subsurface_measurement_distance") and inspector.controls.has(MATERIAL + "/Shader|openremix:subsurface:weight") and inspector.controls.has(radius_id) and inspector.controls[radius_id].fields.size() == 3 and inspector.controls[radius_id].fields[0].tooltip_text == "R", "Opaque materials show the Subsurface controls")
+	# Runtime tags: fields the active renderer does not show are dimmed and stay editable.
+	var shader := MATERIAL + "/Shader|"
+	var dimmed := func(property: String) -> bool: return inspector.controls[shader + property].reset.get_parent().get_child(0).modulate.a < 1.0
+	inspector.set_runtime("", {})
+	check(not dimmed.call("inputs:clear_coat_weight") and not dimmed.call("openremix:subsurface:weight"), "No renderer: nothing is dimmed")
+	inspector.set_runtime("openremix", {"renderer": "openremix"})
+	check(dimmed.call("inputs:clear_coat_weight") and dimmed.call("inputs:anisotropy") and not dimmed.call("openremix:subsurface:weight") and not dimmed.call("inputs:metallic_constant"),
+		"OpenRemix dims Remix Plus and Remix-only fields, not its own or shared ones")
+	inspector.set_runtime("remix", {})
+	check(not dimmed.call("inputs:clear_coat_weight") and dimmed.call("openremix:subsurface:weight"), "Remix before it starts: OpenRemix fields dimmed, Remix Plus ones not yet")
+	inspector.set_runtime("remix", {"renderer": "remix"})
+	check(dimmed.call("inputs:clear_coat_weight") and not dimmed.call("inputs:anisotropy"), "Stock Remix dims Remix Plus fields")
+	inspector.set_runtime("remix", {"renderer": "remix", "remix_plus": {"options_unsupported": [], "structs": {
+		"clear_coat": {"revision": 0, "source": "none"}, "texture_transform": {"revision": 1, "source": "unchecked"}}}})
+	check(dimmed.call("inputs:clear_coat_weight") and not dimmed.call("inputs:texture_rotation") and not dimmed.call("inputs:enable_dlss_control_mask") and dimmed.call("inputs:sky_lit_particle"),
+		"Remix Plus dims what its runtime does not read, and what the viewport never submits")
+	check(inspector.controls[shader + "inputs:clear_coat_weight"].widget.editable, "Dimmed fields stay editable")
+	inspector.set_runtime("", {})
 	app._select(light)
 	var source := directory.path_join("source/checker.png")
 	DirAccess.make_dir_recursive_absolute(source.get_base_dir())

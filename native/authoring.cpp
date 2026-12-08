@@ -58,6 +58,16 @@ Json fields_for(const UsdPrim& selected) {
   auto choices = [](Json& field, const Json& values, const Json& labels) {
     field["control"] = "choice"; field["choices"] = values; field["labels"] = labels;
   };
+  // Which runtimes show a field ("remix", "remix_plus", "openremix"; absent: all),
+  // for the inspector to dim what the viewport's renderer does not show. A Remix
+  // Plus field may name the struct of the worker's support table
+  // (remix_plus_materials.h) that carries it to the viewport. OpenRemix's own
+  // fields say "openremix": true instead.
+  auto remix_plus = [](Json& field, const char* carried_by = nullptr) -> Json& {
+    field["runtimes"] = Json::array({"remix_plus"});
+    if (carried_by) field["requires"] = carried_by;
+    return field;
+  };
   if (UsdGeomImageable(selected)) {
     auto& visibility = add("visibility", "Visibility", "Object", "token", "inherited");
     choices(visibility, {"inherited", "invisible"}, {"Visible", "Hidden"});
@@ -97,15 +107,19 @@ Json fields_for(const UsdPrim& selected) {
       auto& ies = add("inputs:shaping:ies:file", "IES profile", "Light profile", "asset", "", 0, 1, "file");
       ies["filters"] = {"*.ies ; IES photometric profiles"};
       ies["tooltip"] = "A measured fixture's light distribution (IESNA LM-63 file), aimed along the light's axis. OpenRemix only.";
+      ies["openremix"] = true;
     }
     if (type == "SphereLight") {
-      add("inputs:remix:cookie:texture", "Cookie texture", "Light cookie", "asset", "", 0, 1, "texture")
-        ["tooltip"] = "A texture projected from the light like a slide projector: its colour times alpha tints the light, and outside it the light is dark. OpenRemix only.";
-      add("inputs:remix:cookie:fov", "Projection width (degrees)", "Light cookie", "float", 0.f, 0, 179.9)
-        ["tooltip"] = "How wide the cookie is projected. Zero turns the cookie off. OpenRemix only.";
+      auto& cookie = add("inputs:remix:cookie:texture", "Cookie texture", "Light cookie", "asset", "", 0, 1, "texture");
+      cookie["tooltip"] = "A texture projected from the light like a slide projector: its colour times alpha tints the light, and outside it the light is dark. OpenRemix only.";
+      cookie["openremix"] = true;
+      auto& fov = add("inputs:remix:cookie:fov", "Projection width (degrees)", "Light cookie", "float", 0.f, 0, 179.9);
+      fov["tooltip"] = "How wide the cookie is projected. Zero turns the cookie off. OpenRemix only.";
+      fov["openremix"] = true;
       auto& up = add("inputs:remix:cookie:up", "Cookie up (world)", "Light cookie", "float3", {0, 0, 1}, -1e6, 1e6, "vector");
       up["tooltip"] = "The world direction the top of the cookie faces. It must not point along the light. OpenRemix only.";
       up["nonzero"] = true;
+      up["openremix"] = true;
     }
   }
   auto shader = shader_for(selected);
@@ -137,9 +151,10 @@ Json fields_for(const UsdPrim& selected) {
     // AperturePBR's thin film, and OpenRemix's iridescence controls beyond it
     // (attributes outside the MDL inputs, which other runtimes ignore). On glass
     // and water the whole film is OpenRemix's: AperturePBR_Translucent has none.
-    toggle("inputs:enable_thin_film", "Enable Iridescence", "Iridescence")
-      ["tooltip"] = glass ? "A thin-film coating whose interference colours the reflection, like a soap bubble, while the light passing through takes the complementary colour. OpenRemix only."
+    auto& film = toggle("inputs:enable_thin_film", "Enable Iridescence", "Iridescence");
+    film["tooltip"] = glass ? "A thin-film coating whose interference colours the reflection, like a soap bubble, while the light passing through takes the complementary colour. OpenRemix only."
                           : "A thin-film coating whose interference colours the reflection, like a soap bubble or oil slick.";
+    if (glass) film["openremix"] = true;
     if (!glass) {
       auto& from_alpha = toggle("inputs:thin_film_thickness_from_albedo_alpha", "Use Opacity as Thickness", "Iridescence");
       from_alpha["enabled_by"] = "inputs:enable_thin_film";
@@ -148,6 +163,7 @@ Json fields_for(const UsdPrim& selected) {
     auto& thickness = add("inputs:thin_film_thickness_constant", "Thickness", "Iridescence", "float", 200.f, 0.001, 1500);
     thickness["enabled_by"] = "inputs:enable_thin_film"; thickness["disabled_by"] = "inputs:thin_film_thickness_from_albedo_alpha";
     thickness["tooltip"] = "Film thickness in nanometres. 200–600 gives vivid colours; thicker films fade to pastel.";
+    if (glass) thickness["openremix"] = true;
     auto openremix = [&](const char* name, const char* label, const char* type, Json fallback,
                          double minimum, double maximum, const char* tooltip, const char* control = "number") {
       auto& field = add(name, label, "Iridescence", type, fallback, minimum, maximum, control);
@@ -203,8 +219,9 @@ Json fields_for(const UsdPrim& selected) {
       ["tooltip"] = "A sheet with no inside, like a window pane or bubble: light passes through without bending.";
     add("inputs:thin_wall_thickness", "Thin-walled Material Thickness", "Specular", "float", 1.f, 0.001, 65504)
       ["enabled_by"] = "inputs:thin_walled";
-    toggle("inputs:use_diffuse_layer", "Use Diffuse Layer", "Volume")
-      ["tooltip"] = "Scatters light passing through, like frosted plastic, using the transmittance texture as its color. Not shown by OpenRemix's path tracer yet.";
+    auto& diffuse_layer = toggle("inputs:use_diffuse_layer", "Use Diffuse Layer", "Volume");
+    diffuse_layer["tooltip"] = "Scatters light passing through, like frosted plastic, using the transmittance texture as its color. Not shown by OpenRemix's path tracer yet.";
+    diffuse_layer["runtimes"] = Json::array({"remix", "remix_plus"});
     toggle("inputs:enable_transmission_mask", "Enable Transmission Mask", "Volume")
       ["tooltip"] = "Use the transmittance texture's alpha as a mask: where it is zero the surface is opaque.";
     texture("inputs:transmittance_texture", "Transmittance Color/Diffuse Albedo Map", "Volume");
@@ -236,66 +253,76 @@ Json fields_for(const UsdPrim& selected) {
   texture("inputs:reflectionroughness_texture", "Roughness Map", "Base Material");
   // The MDL names this anisotropy_constant (with an anisotropy_texture), but RTX
   // Remix's runtime reads inputs:anisotropy, from 0 to 1, and no map: author that.
-  add("inputs:anisotropy", "Anisotropy Amount", "Base Material", "float", 0.f, 0, 1)
-    ["tooltip"] = "Stretches highlights along the surface, like brushed metal. Remix and Remix Plus only; OpenRemix does not render it yet.";
-  texture("inputs:tangent_texture", "Tangent Map", "Base Material")
-    ["tooltip"] = "The direction anisotropic highlights stretch along, per pixel. Remix and Remix Plus.";
+  auto& anisotropy = add("inputs:anisotropy", "Anisotropy Amount", "Base Material", "float", 0.f, 0, 1);
+  anisotropy["tooltip"] = "Stretches highlights along the surface, like brushed metal. Remix and Remix Plus only; OpenRemix does not render it yet.";
+  anisotropy["runtimes"] = Json::array({"remix", "remix_plus"});
+  auto& tangent = texture("inputs:tangent_texture", "Tangent Map", "Base Material");
+  tangent["tooltip"] = "The direction anisotropic highlights stretch along, per pixel. Remix and Remix Plus.";
+  tangent["runtimes"] = Json::array({"remix", "remix_plus"});
   add("inputs:metallic_constant", "Metallic Amount", "Base Material", "float", 0.f, 0, 1);
   texture("inputs:metallic_texture", "Metallic Map", "Base Material");
   normal("Base Material");
   auto& tint = add("inputs:albedo_tint", "Albedo Tint", "Base Material", "color3f", {1, 1, 1}, 0, 16, "vector");
   tint["axes"] = {"R", "G", "B"};
   tint["tooltip"] = "Multiplies the albedo map's colour (gamma space), up to 16. Remix Plus.";
+  remix_plus(tint, "albedo_tint");
   auto& encoding = add("inputs:roughness_encoding", "Roughness Map Encoding", "Base Material", "int", 0);
   choices(encoding, {0, 2, 3}, {"Roughness", "Smoothness in red", "Smoothness in green"});
   encoding["tooltip"] = "How the roughness map stores its value: as roughness, or as smoothness (1 - roughness) in one channel. Remix Plus.";
+  remix_plus(encoding, "spec_gloss");
   iridescence();
   emission("Emissive Mask Map");
   shared();
-  toggle("inputs:enable_emission_animated_only", "Animate Emission Only", "Animation")
+  remix_plus(toggle("inputs:enable_emission_animated_only", "Animate Emission Only", "Animation"), "sprite_sheet")
     ["tooltip"] = "Play the sprite sheet on the emissive map only; the other maps keep the whole texture. Remix Plus.";
   // Texture transform (Remix Plus): applied to every map of the material.
   auto& scale = add("inputs:texture_scale", "Scale", "Texture Transform", "float2", {1, 1}, -65504, 65504, "vector");
   scale["axes"] = {"U", "V"};
   scale["tooltip"] = "Per-axis texture scale, before rotation. Remix Plus.";
+  remix_plus(scale, "texture_transform");
   auto& offset = add("inputs:texture_offset", "Offset", "Texture Transform", "float2", {0, 0}, -65504, 65504, "vector");
   offset["axes"] = {"U", "V"};
   offset["tooltip"] = "Added after scale and rotation, in UV units. Remix Plus.";
-  add("inputs:texture_rotation", "Rotation (degrees)", "Texture Transform", "float", 0.f, -65504, 65504)
+  remix_plus(offset, "texture_transform");
+  remix_plus(add("inputs:texture_rotation", "Rotation (degrees)", "Texture Transform", "float", 0.f, -65504, 65504), "texture_transform")
     ["tooltip"] = "Around the UV origin, after scale and before offset. Remix Plus.";
-  add("inputs:texture_scroll_rate", "Scroll Rate", "Texture Transform", "float", 0.f, -65504, 65504)
+  remix_plus(add("inputs:texture_scroll_rate", "Scroll Rate", "Texture Transform", "float", 0.f, -65504, 65504), "texture_transform")
     ["tooltip"] = "UV units per second. Zero keeps the texture still. Remix Plus.";
-  add("inputs:texture_scroll_angle", "Scroll Direction (degrees)", "Texture Transform", "float", 0.f, -65504, 65504)
+  remix_plus(add("inputs:texture_scroll_angle", "Scroll Direction (degrees)", "Texture Transform", "float", 0.f, -65504, 65504), "texture_transform")
     ["tooltip"] = "0 scrolls along U, 90 along V. Remix Plus.";
   // Clear coat and pearlescent tint (Remix Plus, documentation/ClearCoatMaterial.md).
-  add("inputs:clear_coat_weight", "Clear Coat Weight", "Clear Coat", "float", 0.f, 0, 1)
+  remix_plus(add("inputs:clear_coat_weight", "Clear Coat Weight", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
     ["tooltip"] = "A second, glossy layer over the material, like lacquer or varnish. 0 turns it off. Remix Plus.";
-  add("inputs:clear_coat_roughness", "Clear Coat Roughness", "Clear Coat", "float", 0.f, 0, 1)
+  remix_plus(add("inputs:clear_coat_roughness", "Clear Coat Roughness", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
     ["tooltip"] = "The coat's roughness. Lacquer is about 0.02 to 0.1. Remix Plus.";
-  add("inputs:pearlescent_color", "Pearlescent Color", "Clear Coat", "color3f", {0, 0, 0}, 0, 1, "color")
+  remix_plus(add("inputs:pearlescent_color", "Pearlescent Color", "Clear Coat", "color3f", {0, 0, 0}, 0, 1, "color"), "clear_coat")
     ["tooltip"] = "The colour the albedo turns to at grazing angles. Remix Plus.";
-  add("inputs:pearlescent_weight", "Pearlescent Weight", "Clear Coat", "float", 0.f, 0, 1)
+  remix_plus(add("inputs:pearlescent_weight", "Pearlescent Weight", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
     ["tooltip"] = "How far the albedo turns to the pearlescent colour at grazing angles. 0 turns it off. Remix Plus.";
-  add("inputs:pearlescent_exponent", "Pearlescent Falloff", "Clear Coat", "float", 3.f, 0.1, 32)
+  remix_plus(add("inputs:pearlescent_exponent", "Pearlescent Falloff", "Clear Coat", "float", 3.f, 0.1, 32), "clear_coat")
     ["tooltip"] = "Higher keeps the tint nearer the silhouette. Remix Plus.";
   // Metalness from a specular map (Remix Plus spec/gloss): with a smoothness-in-green roughness map, whose red holds the specular level.
-  add("inputs:specular_metal_strength", "Metal From Specular", "Specular Map", "float", 0.f, 0, 1)
+  remix_plus(add("inputs:specular_metal_strength", "Metal From Specular", "Specular Map", "float", 0.f, 0, 1), "spec_gloss")
     ["tooltip"] = "Derive metalness from the specular level in the roughness map's red channel (needs Smoothness in green). 0 turns it off. Remix Plus.";
   auto& ramp = add("inputs:specular_metal_params", "Specular Low / High / Albedo Max", "Specular Map", "color3f", {0.35, 0.65, 1}, 0, 1, "vector");
   ramp["axes"] = {"Specular level where metalness starts", "Specular level where it is full", "Albedo luminance where it fades out (1: never)"};
   ramp["tooltip"] = "The ramp from specular level to metalness. Remix Plus.";
-  add("inputs:specular_metal_tint", "Specular Tint", "Specular Map", "color3f", {0, 0, 0}, 0, 1, "color")
+  remix_plus(ramp, "spec_gloss");
+  remix_plus(add("inputs:specular_metal_tint", "Specular Tint", "Specular Map", "color3f", {0, 0, 0}, 0, 1, "color"), "spec_gloss")
     ["tooltip"] = "Weights the specular level by channel. Remix Plus.";
   // DLSS Ray Reconstruction guidance (Remix Plus).
-  toggle("inputs:enable_dlss_control_mask", "DLSS Control Mask", "DLSS", true)
+  remix_plus(toggle("inputs:enable_dlss_control_mask", "DLSS Control Mask", "DLSS", true))
     ["tooltip"] = "Let Ray Reconstruction's control mask treat this surface. Remix Plus.";
-  add("inputs:dlss_control_mask_intensity", "Mask Intensity", "DLSS", "float", 1.f, 0, 1)["enabled_by"] = "inputs:enable_dlss_control_mask";
-  add("inputs:dlss_control_mask_tone_strength", "Tone Strength", "DLSS", "float", 0.3f, 0, 1)["enabled_by"] = "inputs:enable_dlss_control_mask";
-  add("inputs:dlss_control_mask_structural_strength", "Structural Strength", "DLSS", "float", 0.7f, 0, 1)["enabled_by"] = "inputs:enable_dlss_control_mask";
-  toggle("inputs:sky_lit_particle", "Sky-lit Particle", "Particles")
-    ["tooltip"] = "A particle that takes the sky's ambient light, like smoke or dust outdoors. Remix Plus.";
-  texture("inputs:secondary_texture", "Secondary Texture", "Particles")
-    ["tooltip"] = "The second texture blended in when Remix bakes terrain. Remix Plus.";
+  remix_plus(add("inputs:dlss_control_mask_intensity", "Mask Intensity", "DLSS", "float", 1.f, 0, 1))["enabled_by"] = "inputs:enable_dlss_control_mask";
+  remix_plus(add("inputs:dlss_control_mask_tone_strength", "Tone Strength", "DLSS", "float", 0.3f, 0, 1))["enabled_by"] = "inputs:enable_dlss_control_mask";
+  remix_plus(add("inputs:dlss_control_mask_structural_strength", "Structural Strength", "DLSS", "float", 0.7f, 0, 1))["enabled_by"] = "inputs:enable_dlss_control_mask";
+  // Read by Remix Plus from the mod's USD in game; the viewport does not submit them.
+  auto& sky_lit = remix_plus(toggle("inputs:sky_lit_particle", "Sky-lit Particle", "Particles"));
+  sky_lit["tooltip"] = "A particle that takes the sky's ambient light, like smoke or dust outdoors. Remix Plus.";
+  sky_lit["previewed"] = false;
+  auto& secondary = remix_plus(texture("inputs:secondary_texture", "Secondary Texture", "Particles"));
+  secondary["tooltip"] = "The second texture blended in when Remix bakes terrain. Remix Plus.";
+  secondary["previewed"] = false;
   only(add("openremix:metal:color", "Metal Color", "Base Material", "color3f", {1, 1, 1}, 0, 1, "color"),
        "The colour metal reflects, in place of the albedo, which its diffuse keeps: dark textures can read as chrome.");
   only(add("openremix:roughness:blurLod", "Roughness Blur", "Base Material", "float", 0.f, 0, 15),

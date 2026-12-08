@@ -1016,6 +1016,7 @@ func _select_renderer(index: int) -> void:
 	if is_instance_valid(render_settings_dialog): render_settings_dialog.hide()
 	renderer.stop_worker()
 	viewport.rendered_texture = null
+	inspector.set_runtime(render_settings.renderer, {})
 	_sync_renderer()
 
 func _start_renderer() -> void:
@@ -1057,6 +1058,7 @@ func _launch_renderer(library: String) -> void:
 			worker = plus
 	renderer.start_worker(worker, library, render_settings.values, render_settings.renderer)
 	if is_instance_valid(render_settings_dialog): render_settings_dialog.set_capabilities({})
+	inspector.set_runtime(render_settings.renderer, {})
 
 func _show_render_settings() -> void:
 	viewport.set_mouse_capture(false)
@@ -1098,6 +1100,8 @@ func _renderer_response(response: Dictionary) -> void:
 		render_settings_dialog.set_effective_settings(renderer.effective_settings)
 	if response.get("ok", false) and response.get("request_op") == "start":
 		if is_instance_valid(render_settings_dialog): render_settings_dialog.set_capabilities(renderer.capabilities)
+		# Dims the inspector's fields that this runtime does not show.
+		inspector.set_runtime(render_settings.renderer, renderer.capabilities)
 		if last_scene.is_empty():
 			renderer.stop_worker()
 			return
