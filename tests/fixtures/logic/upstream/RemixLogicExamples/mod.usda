@@ -1,0 +1,650 @@
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "NVIDIA RTX Remix Sample"
+        string lightspeed_layer_type = "replacement"
+    }
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+over "RootNode"
+{
+    over "meshes"
+    {
+        over "mesh_1D5BEF743BE54A65"
+        {
+            def OmniGraph "Sample1_IsCameraInsideBox"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "component"
+                token fabricCacheBacking = "Shared"
+                int2 fileFormatVersion = (1, 9)
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "camera" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    token node:type = "lightspeed.trex.logic.Camera"
+                    int node:typeVersion = 1
+                    custom float outputs:aspectRatio
+                    custom float outputs:farPlane
+                    custom float3 outputs:forward
+                    custom float outputs:fovDegrees
+                    custom float outputs:fovRadians
+                    custom float outputs:nearPlane
+                    custom float3 outputs:position
+                    custom float3 outputs:right
+                    custom float3 outputs:up
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (25, 230)
+                }
+
+                def OmniGraphNode "mesh_proximity" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom token inputs:easingType = "Linear" (
+                        allowedTokens = ["Bounce", "Cubic", "EaseIn", "EaseInOut", "EaseOut", "Elastic", "Exponential", "Linear", "Sine"]
+                    )
+                    custom float inputs:fullActivationDistance
+                    custom float inputs:inactiveDistance = 32
+                    custom rel inputs:target = </RootNode/meshes/mesh_1D5BEF743BE54A65/mesh> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom float3 inputs:worldPosition
+                    prepend float3 inputs:worldPosition.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample1_IsCameraInsideBox/camera.outputs:position>
+                    token node:type = "lightspeed.trex.logic.MeshProximity"
+                    int node:typeVersion = 1
+                    custom float outputs:activationStrength
+                    custom float outputs:signedDistance
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (282, 275)
+                }
+
+                def OmniGraphNode "rtx_option_layer_action" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:blendStrength = 1
+                    prepend float inputs:blendStrength.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample1_IsCameraInsideBox/mesh_proximity.outputs:activationStrength>
+                    custom float inputs:blendThreshold
+                    custom token inputs:configPath = "configs/white_mode.conf"
+                    custom bool inputs:enabled = 1
+                    custom float inputs:priority
+                    token node:type = "lightspeed.trex.logic.RtxOptionLayerAction"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (519, 310)
+                }
+            }
+
+            def OmniGraph "Sample3_IsCameraLookingAtMesh"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "component"
+                token fabricCacheBacking = "Shared"
+                int2 fileFormatVersion = (1, 9)
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "camera" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    token node:type = "lightspeed.trex.logic.Camera"
+                    int node:typeVersion = 1
+                    custom float outputs:aspectRatio
+                    custom float outputs:farPlane
+                    custom float3 outputs:forward
+                    custom float outputs:fovDegrees
+                    custom float outputs:fovRadians
+                    custom float outputs:nearPlane
+                    custom float3 outputs:position
+                    custom float3 outputs:right
+                    custom float3 outputs:up
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (496.79446, 507.2099)
+                }
+
+                def OmniGraphNode "angle_to_mesh" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float3 inputs:direction
+                    prepend float3 inputs:direction.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/camera.outputs:forward>
+                    custom rel inputs:target = </RootNode/meshes/mesh_1D5BEF743BE54A65/mesh> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom float3 inputs:worldPosition
+                    prepend float3 inputs:worldPosition.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/camera.outputs:position>
+                    token node:type = "lightspeed.trex.logic.AngleToMesh"
+                    int node:typeVersion = 1
+                    custom float outputs:angleDegrees
+                    custom float outputs:angleRadians
+                    custom float3 outputs:directionToCentroid
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (790.1646, 609.66736)
+                }
+
+                def OmniGraphNode "remap" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom bool inputs:clampInput = 1
+                    custom token inputs:easingType = "Linear" (
+                        allowedTokens = ["Bounce", "Cubic", "EaseIn", "EaseInOut", "EaseOut", "Elastic", "Exponential", "Linear", "Sine"]
+                    )
+                    custom float inputs:inputMax = 45
+                    custom float inputs:inputMin = 15
+                    custom token inputs:outputMax
+                    prepend token inputs:outputMax.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/constant_float.inputs:value>
+                    custom token inputs:outputMin
+                    prepend token inputs:outputMin.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/constant_float_01.inputs:value>
+                    custom bool inputs:shouldReverse
+                    custom float inputs:value
+                    prepend float inputs:value.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/angle_to_mesh.outputs:angleDegrees>
+                    token node:type = "lightspeed.trex.logic.Remap"
+                    int node:typeVersion = 1
+                    custom token outputs:output
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (1048.8276, 471.7393)
+                }
+
+                def OmniGraphNode "constant_float_01" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:value = 0
+                    token node:type = "lightspeed.trex.logic.ConstFloat"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (783.2278, 516.1393)
+                }
+
+                def OmniGraphNode "rtx_option_layer_action" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:blendStrength = 1
+                    prepend float inputs:blendStrength.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/multiply.outputs:product>
+                    custom float inputs:blendThreshold
+                    custom token inputs:configPath = "configs/paranoia.conf"
+                    custom bool inputs:enabled = 1
+                    custom float inputs:priority
+                    token node:type = "lightspeed.trex.logic.RtxOptionLayerAction"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (1682.7794, 337.83945)
+                }
+
+                def OmniGraphNode "constant_float" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:value = 1
+                    token node:type = "lightspeed.trex.logic.ConstFloat"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (785.8773, 430.38754)
+                }
+
+                def Backdrop "Detect_camera_to_mesh_angle" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    uniform token ui:description = ""
+                    uniform color3f ui:nodegraph:node:displayColor = (0.3, 0.6, 0.2)
+                    uniform float2 ui:nodegraph:node:pos = (483.05173, 281.5569)
+                    uniform float2 ui:nodegraph:node:size = (808.1788, 549.3737)
+                }
+
+                def OmniGraphNode "time" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom bool inputs:enabled
+                    custom bool inputs:resetWhenDisabled
+                    custom float inputs:speedMultiplier
+                    token node:type = "lightspeed.trex.logic.Time"
+                    int node:typeVersion = 1
+                    custom float outputs:currentTime
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (534.00134, 114.036835)
+                }
+
+                def OmniGraphNode "loop" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom token inputs:loopingType = "PingPong" (
+                        allowedTokens = ["Clamp", "Loop", "NoLoop", "PingPong"]
+                    )
+                    custom token inputs:maxRange
+                    prepend token inputs:maxRange.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/constant_float_02.inputs:value>
+                    custom token inputs:minRange
+                    prepend token inputs:minRange.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/constant_float_03.inputs:value>
+                    custom token inputs:value
+                    prepend token inputs:value.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/time.outputs:currentTime>
+                    token node:type = "lightspeed.trex.logic.Loop"
+                    int node:typeVersion = 1
+                    custom bool outputs:isReversing
+                    custom token outputs:loopedValue
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (810.51965, 72.62109)
+                }
+
+                def OmniGraphNode "constant_float_02" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:value = 0.8
+                    token node:type = "lightspeed.trex.logic.ConstFloat"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (542.00256, -83.17186)
+                }
+
+                def OmniGraphNode "constant_float_03" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:value
+                    token node:type = "lightspeed.trex.logic.ConstFloat"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (543.6627, 3.8887825)
+                }
+
+                def OmniGraphNode "remap_01" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom bool inputs:clampInput
+                    custom token inputs:easingType = "Sine" (
+                        allowedTokens = ["Bounce", "Cubic", "EaseIn", "EaseInOut", "EaseOut", "Elastic", "Exponential", "Linear", "Sine"]
+                    )
+                    custom float inputs:inputMax = 5
+                    prepend float inputs:inputMax.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/constant_float_02.inputs:value>
+                    custom float inputs:inputMin
+                    prepend float inputs:inputMin.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/constant_float_03.inputs:value>
+                    custom token inputs:outputMax
+                    prepend token inputs:outputMax.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/constant_float_04.inputs:value>
+                    custom token inputs:outputMin
+                    prepend token inputs:outputMin.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/constant_float_05.inputs:value>
+                    custom bool inputs:shouldReverse
+                    prepend bool inputs:shouldReverse.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/loop.outputs:isReversing>
+                    custom float inputs:value
+                    prepend float inputs:value.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/loop.outputs:loopedValue>
+                    token node:type = "lightspeed.trex.logic.Remap"
+                    int node:typeVersion = 1
+                    custom token outputs:output
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (1053.6055, -72.761345)
+                }
+
+                def OmniGraphNode "constant_float_04" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:value = 1
+                    token node:type = "lightspeed.trex.logic.ConstFloat"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (809.08606, -181.38124)
+                }
+
+                def OmniGraphNode "constant_float_05" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:value
+                    token node:type = "lightspeed.trex.logic.ConstFloat"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (808.90894, -95.984184)
+                }
+
+                def OmniGraphNode "multiply" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom token inputs:a
+                    prepend token inputs:a.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/remap_01.outputs:output>
+                    custom token inputs:b
+                    prepend token inputs:b.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample3_IsCameraLookingAtMesh/remap.outputs:output>
+                    token node:type = "lightspeed.trex.logic.Multiply"
+                    int node:typeVersion = 1
+                    custom token outputs:product
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (1411.4966, 365.8243)
+                }
+
+                def Backdrop "Animate_using_time" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    uniform token ui:description = ""
+                    uniform color3f ui:nodegraph:node:displayColor = (0.3, 0.6, 0.2)
+                    uniform float2 ui:nodegraph:node:pos = (488.88632, -318.3463)
+                    uniform float2 ui:nodegraph:node:size = (801.5774, 576.73364)
+                }
+
+                def Backdrop "Duration" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    uniform token ui:description = """Controls the duration
+of the animation.  Sets
+both the output of Loop
+and the input of Remap."""
+                    uniform color3f ui:nodegraph:node:displayColor = (0.46554163, 0.64478767, 0.405793)
+                    uniform float2 ui:nodegraph:node:pos = (499.32538, -206.3455)
+                    uniform float2 ui:nodegraph:node:size = (238.21478, 291.9972)
+                }
+
+                def Backdrop "Animation_output" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    uniform token ui:description = """Controls the range the 
+Remap node outputs. 
+0 to 1 in this case."""
+                    uniform color3f ui:nodegraph:node:displayColor = (0.46666667, 0.6431373, 0.40392157)
+                    uniform float2 ui:nodegraph:node:pos = (781.1109, -280.7552)
+                    uniform float2 ui:nodegraph:node:size = (216.36229, 284.3837)
+                }
+
+                def Backdrop "Angle_output" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    uniform token ui:description = """Controls the range the
+Remap node outputs.
+0 to 1 in this case."""
+                    uniform color3f ui:nodegraph:node:displayColor = (0.46666667, 0.6431373, 0.40392157)
+                    uniform float2 ui:nodegraph:node:pos = (760.7294, 315.32864)
+                    uniform float2 ui:nodegraph:node:size = (236.40521, 281.09946)
+                }
+
+                def Backdrop "Combiner" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    uniform token ui:description = """Combine both 0-1 outputs into
+a single 0-1 strength value, and
+set the Layer's blend strength
+from that."""
+                    uniform color3f ui:nodegraph:node:displayColor = (0.3, 0.6, 0.2)
+                    uniform float2 ui:nodegraph:node:pos = (1361.4805, 206.98703)
+                    uniform float2 ui:nodegraph:node:size = (281.28668, 298.48816)
+                }
+            }
+
+            def OmniGraph "Sample4_KeyboardInput"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "component"
+                token fabricCacheBacking = "Shared"
+                int2 fileFormatVersion = (1, 9)
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "toggle" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom bool inputs:defaultState = 0
+                    custom bool inputs:triggerToggle
+                    prepend bool inputs:triggerToggle.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample4_KeyboardInput/keyboard_input.outputs:wasClicked>
+                    token node:type = "lightspeed.trex.logic.Toggle"
+                    int node:typeVersion = 1
+                    custom bool outputs:isOn
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (271.9988, 331.68018)
+                }
+
+                def OmniGraphNode "rtx_option_layer_action" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:blendStrength = 1
+                    custom float inputs:blendThreshold
+                    custom token inputs:configPath = "configs/flashlight.conf"
+                    custom bool inputs:enabled
+                    prepend bool inputs:enabled.connect = </RootNode/meshes/mesh_1D5BEF743BE54A65/Sample4_KeyboardInput/toggle.outputs:isOn>
+                    custom float inputs:priority
+                    token node:type = "lightspeed.trex.logic.RtxOptionLayerAction"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (493.07788, 310.94986)
+                }
+
+                def OmniGraphNode "keyboard_input" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom token inputs:keyString = "ALT, F"
+                    token node:type = "lightspeed.trex.logic.KeyboardInput"
+                    int node:typeVersion = 1
+                    custom bool outputs:isPressed
+                    custom bool outputs:wasClicked
+                    custom bool outputs:wasJustPressed
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (63.84438, 315.18896)
+                }
+            }
+        }
+
+        over "mesh_9858949B5B49CCDC"
+        {
+            def OmniGraph "Sample2_DetectOrientation"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "component"
+                token fabricCacheBacking = "Shared"
+                int2 fileFormatVersion = (1, 9)
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "read_transform" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom rel inputs:target = </RootNode/meshes/mesh_9858949B5B49CCDC/mesh> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    token node:type = "lightspeed.trex.logic.ReadTransform"
+                    int node:typeVersion = 1
+                    custom float3 outputs:position
+                    custom float4 outputs:rotation
+                    custom float3 outputs:scale
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (138.64763, 333.70157)
+                }
+
+                def OmniGraphNode "decompose_vector4" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float4 inputs:vector
+                    prepend float4 inputs:vector.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/read_transform.outputs:rotation>
+                    token node:type = "lightspeed.trex.logic.DecomposeVector4"
+                    int node:typeVersion = 1
+                    custom float outputs:w
+                    custom float outputs:x
+                    custom float outputs:y
+                    custom float outputs:z
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (356.6476, 335.70157)
+                }
+
+                def OmniGraphNode "between" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:maxValue = 0.7
+                    custom float inputs:minValue = -0.7
+                    custom float inputs:value
+                    prepend float inputs:value.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/decompose_vector4.outputs:y>
+                    token node:type = "lightspeed.trex.logic.Between"
+                    int node:typeVersion = 1
+                    custom bool outputs:result
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (590.64764, 341.70157)
+                }
+
+                def OmniGraphNode "rtx_option_layer_action" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:blendStrength = 1
+                    custom float inputs:blendThreshold = 0.1
+                    custom token inputs:configPath = "configs/particle_down.conf"
+                    custom bool inputs:enabled
+                    prepend bool inputs:enabled.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/bool_and.outputs:result>
+                    custom float inputs:priority
+                    token node:type = "lightspeed.trex.logic.RtxOptionLayerAction"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (1639.6328, 536.64386)
+                }
+
+                def OmniGraphNode "count_toggles" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:resetValue = 2
+                    custom bool inputs:value
+                    prepend bool inputs:value.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/between.outputs:result>
+                    token node:type = "lightspeed.trex.logic.CountToggles"
+                    int node:typeVersion = 1
+                    custom float outputs:count
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (836.8169, 328.04388)
+                }
+
+                def OmniGraphNode "bool_and" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom bool inputs:a
+                    prepend bool inputs:a.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/between.outputs:result>
+                    custom bool inputs:b
+                    prepend bool inputs:b.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/less_than.outputs:result>
+                    token node:type = "lightspeed.trex.logic.BoolAnd"
+                    int node:typeVersion = 1
+                    custom bool outputs:result
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (1433.9833, 528.0253)
+                }
+
+                def Backdrop "Detect_mesh_rotation" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    uniform color3f ui:nodegraph:node:displayColor = (0.3, 0.6, 0.2)
+                    uniform float2 ui:nodegraph:node:pos = (113.64763, 308.70157)
+                    uniform float2 ui:nodegraph:node:size = (662.8588, 204.5859)
+                }
+
+                def OmniGraphNode "less_than" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:a
+                    prepend float inputs:a.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/count_toggles.outputs:count>
+                    custom float inputs:b = 0.5
+                    prepend float inputs:b.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/constant_float.inputs:value>
+                    token node:type = "lightspeed.trex.logic.LessThan"
+                    int node:typeVersion = 1
+                    custom bool outputs:result
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (1195.8098, 601.2229)
+                }
+
+                def OmniGraphNode "greater_than" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:a
+                    prepend float inputs:a.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/count_toggles.outputs:count>
+                    custom float inputs:b
+                    prepend float inputs:b.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/constant_float.inputs:value>
+                    token node:type = "lightspeed.trex.logic.GreaterThan"
+                    int node:typeVersion = 1
+                    custom bool outputs:result
+                    uniform float2 ui:nodegraph:node:pos = (1186.3372, 330.4503)
+                }
+
+                def OmniGraphNode "bool_and_01" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom bool inputs:a
+                    prepend bool inputs:a.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/greater_than.outputs:result>
+                    custom bool inputs:b
+                    prepend bool inputs:b.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/between.outputs:result>
+                    token node:type = "lightspeed.trex.logic.BoolAnd"
+                    int node:typeVersion = 1
+                    custom bool outputs:result
+                    uniform float2 ui:nodegraph:node:pos = (1425.7665, 377.6897)
+                }
+
+                def OmniGraphNode "rtx_option_layer_action_01" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:blendStrength
+                    custom float inputs:blendThreshold
+                    custom token inputs:configPath = "configs/particle_up.conf"
+                    custom bool inputs:enabled
+                    prepend bool inputs:enabled.connect = </RootNode/meshes/mesh_9858949B5B49CCDC/Sample2_DetectOrientation/bool_and_01.outputs:result>
+                    custom float inputs:priority
+                    token node:type = "lightspeed.trex.logic.RtxOptionLayerAction"
+                    int node:typeVersion = 1
+                    uniform float2 ui:nodegraph:node:pos = (1642.0815, 343.04407)
+                }
+
+                def OmniGraphNode "constant_float" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:value = 0.5
+                    token node:type = "lightspeed.trex.logic.ConstFloat"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (899.50476, 641.2049)
+                }
+
+                def Backdrop "Comparison_value" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    uniform token ui:description = """If Count is < 0.5, use particle_down.
+If Count is > 0.5, use particle_up"""
+                    uniform color3f ui:nodegraph:node:displayColor = (0.3, 0.6, 0.2)
+                    uniform float2 ui:nodegraph:node:pos = (790.90247, 554.8966)
+                    uniform float2 ui:nodegraph:node:size = (247.2937, 172.96104)
+                }
+            }
+        }
+    }
+}
+
