@@ -7,6 +7,9 @@
 #include "alpha_state.h"
 #include "render_categories.h"
 #include "scene_buffers.h"
+#ifdef REMIX_PLUS_API
+#include "remix_plus_materials.h"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -188,6 +191,10 @@ public:
       retained_api_.update = reinterpret_cast<PFN_remixapi_UpdateRetainedInstances>(symbol("remixapi_UpdateRetainedInstances"));
       retained_api_.destroy = reinterpret_cast<PFN_remixapi_DestroyRetainedInstances>(symbol("remixapi_DestroyRetainedInstances"));
       retained_api_.draw = reinterpret_cast<PFN_remixapi_DrawRetainedInstances>(symbol("remixapi_DrawRetainedInstances"));
+      plus_support_ = remix_plus::detect(nullptr, [&](const char* name) {
+        auto version = reinterpret_cast<uint32_t (*)()>(symbol(name));
+        return version ? version() : 0u;
+      });
     }
 #else
     remixapi_FeatureAvailability features{};
@@ -867,63 +874,10 @@ private:
       }
     }
 #ifdef REMIX_PLUS_API
-    // Remix Plus's remixapi_MaterialInfoSpriteSheetEXT (struct type 0x4E56000C), laid
-    // out here so the worker builds against headers that predate it; a runtime
-    // that predates it ignores it and animates every texture.
-    struct SpriteSheetExt { remixapi_StructType sType; void* pNext; remixapi_Bool emissionAnimatedOnly; } sprite_sheet{};
-    // Remix Plus's own material extensions, each where the runtime reports it
-    // (remixapi_Get*Version); a runtime without one would ignore or misread it.
-    remixapi_MaterialInfoOpaqueAlbedoTintEXT albedo_tint{};
-    remixapi_MaterialInfoTextureTransformEXT texture_transform{};
-    remixapi_MaterialInfoOpaqueClearCoatEXT clear_coat{};
-    remixapi_MaterialInfoOpaqueSpecGlossEXT spec_gloss{};
-    if (!openremix_ && data.value("kind", std::string("opaque")) != "translucent") {
-      const auto unit = [&](const Json& v, float fallback) { return finite(v.is_number() ? v.get<float>() : fallback, fallback, 0, 1); };
-      const auto available = [&](const char* version) {
-        auto query = reinterpret_cast<uint32_t (*)()>(symbol(version));
-        return query && query() >= 1;
-      };
-      const auto chain = [&](auto& ext, remixapi_StructType type) {
-        ext.sType = type; ext.pNext = info.pNext; info.pNext = &ext;
-      };
-      if (plus.value("emission_animated_only", false)) {
-        sprite_sheet.emissionAnimatedOnly = 1;
-        chain(sprite_sheet, remixapi_StructType(0x4E56000C));
-      }
-      if (const auto tint = plus.find("albedo_tint"); tint != plus.end() && tint->size() == 3 && available("remixapi_GetMaterialAlbedoTintVersion")) {
-        albedo_tint.albedoTint = {finite((*tint)[0], 1, 0, 16), finite((*tint)[1], 1, 0, 16), finite((*tint)[2], 1, 0, 16)};
-        chain(albedo_tint, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT);
-      }
-      if (const auto t = plus.find("texture_transform"); t != plus.end()) {
-        const auto scale = t->value("scale", Json::array({1, 1})), offset = t->value("offset", Json::array({0, 0}));
-        texture_transform.textureScale_hasvalue = true;
-        texture_transform.textureScale_value = {finite(scale[0], 1, -65504, 65504), finite(scale[1], 1, -65504, 65504)};
-        texture_transform.textureOffset = {finite(offset[0], 0, -65504, 65504), finite(offset[1], 0, -65504, 65504)};
-        texture_transform.textureRotation = finite(t->value("rotation", 0.f), 0, -65504, 65504);
-        texture_transform.textureScrollRate = finite(t->value("scroll_rate", 0.f), 0, -65504, 65504);
-        texture_transform.textureScrollAngle = finite(t->value("scroll_angle", 0.f), 0, -65504, 65504);
-        chain(texture_transform, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT);
-      }
-      if (const auto c = plus.find("clear_coat"); c != plus.end() && available("remixapi_GetClearCoatMaterialVersion")) {
-        clear_coat.clearCoatWeight = unit(c->value("weight", Json(0.f)), 0);
-        clear_coat.clearCoatRoughness = unit(c->value("roughness", Json(0.f)), 0);
-        const auto pearl = c->value("pearlescent_color", Json::array({0, 0, 0}));
-        clear_coat.pearlescentColor = {unit(pearl[0], 0), unit(pearl[1], 0), unit(pearl[2], 0)};
-        clear_coat.pearlescentWeight = unit(c->value("pearlescent_weight", Json(0.f)), 0);
-        clear_coat.pearlescentExponent = finite(c->value("pearlescent_exponent", 3.f), 3, .1f, 32);
-        chain(clear_coat, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT);
-      }
-      if (const auto g = plus.find("spec_gloss"); g != plus.end() && available("remixapi_GetSpecGlossMaterialVersion")) {
-        spec_gloss.roughnessEncoding = uint32_t(std::clamp(g->value("roughness_encoding", 0), 0, 3));
-        spec_gloss.metalStrength = unit(g->value("metal_strength", Json(0.f)), 0);
-        const auto params = g->value("params", Json::array({.35, .65, 1})), tint = g->value("tint", Json::array({0, 0, 0}));
-        spec_gloss.specularMetalLow = unit(params[0], .35f);
-        spec_gloss.specularMetalHigh = unit(params[1], .65f);
-        spec_gloss.metalAlbedoLuminanceMax = unit(params[2], 1);
-        spec_gloss.specularTint = {unit(tint[0], 0), unit(tint[1], 0), unit(tint[2], 0)};
-        chain(spec_gloss, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT);
-      }
-    }
+    // Remix Plus's own material extensions (remix_plus_materials.h), each where
+    // the runtime reads it. None for OpenRemix.
+    remix_plus::MaterialChain plus_chain;
+    if (!openremix_) { remix_plus::fill_material(data, plus_support_, plus_chain); plus_chain.link(info); }
 #endif
     remixapi_MaterialHandle handle{};
     checked(api_.CreateMaterial(&info, &handle), "CreateMaterial");
@@ -1082,6 +1036,8 @@ private:
     explicit operator bool() const { return create && update && destroy && draw; }
   } retained_api_;
   std::vector<uint64_t> retained_;
+  // What the runtime reads of Remix Plus's structs; empty for OpenRemix.
+  remix_plus::Support plus_support_;
 #endif
   Json effective_settings_;
   studio::RenderSettings requested_settings_;
