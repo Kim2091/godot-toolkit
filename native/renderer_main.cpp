@@ -191,7 +191,9 @@ public:
       retained_api_.update = reinterpret_cast<PFN_remixapi_UpdateRetainedInstances>(symbol("remixapi_UpdateRetainedInstances"));
       retained_api_.destroy = reinterpret_cast<PFN_remixapi_DestroyRetainedInstances>(symbol("remixapi_DestroyRetainedInstances"));
       retained_api_.draw = reinterpret_cast<PFN_remixapi_DrawRetainedInstances>(symbol("remixapi_DrawRetainedInstances"));
-      plus_support_ = remix_plus::detect(nullptr, [&](const char* name) {
+      // QueryStructSupport first, the named version exports where it is missing
+      // or silent (Remix Plus's dev line has only the exports).
+      plus_support_ = remix_plus::detect(reinterpret_cast<remix_plus::QueryStructSupportFn>(symbol("remixapi_QueryStructSupport")), [&](const char* name) {
         auto version = reinterpret_cast<uint32_t (*)()>(symbol(name));
         return version ? version() : 0u;
       });
@@ -288,6 +290,10 @@ public:
 #ifdef _WIN32
     if (shared_) result["frame"] = exported;
     if (!export_error.is_null()) result["frame_error"] = export_error;
+#endif
+#ifdef REMIX_PLUS_API
+    // What the runtime reads of Remix Plus, for the Remix renderer only: OpenRemix's result keeps its keys.
+    if (!openremix_) result["capabilities"]["remix_plus"] = plus_capabilities();
 #endif
     if (message.contains("render_settings")) result["render_settings"] = render_settings(message.at("render_settings"));
     return result;
@@ -508,6 +514,23 @@ public:
       checked(api_.SetConfigVariable(it.key().c_str(), it.value().get<std::string>().c_str()), ("Set render setting " + it.key()).c_str());
     }
   }
+  // Options the runtime may not have (OptionalOptions): a refused one is logged
+  // and reported, and the others still apply. Remix renderer under Remix Plus's
+  // worker only.
+  Json optional_settings(const Json& data) {
+    require_running();
+#ifdef REMIX_PLUS_API
+    if (!openremix_) {
+      const auto refused = optional_options_.apply(data, [&](const char* key, const char* value) { return api_.SetConfigVariable(key, value); });
+      for (const auto& key : refused) std::cerr << "The runtime has no option " << key << "; left unset\n";
+      return {{"options_unsupported", optional_options_.unsupported}};
+    }
+#endif
+    throw std::runtime_error("Optional render settings need the Remix renderer with the Remix Plus worker");
+  }
+#ifdef REMIX_PLUS_API
+  Json plus_capabilities() const { return {{"structs", plus_support_.json()}, {"options_unsupported", optional_options_.unsupported}}; }
+#endif
   Json render_settings(const Json& data) {
     require_running();
     const auto requested = studio::RenderSettings::parse(data, openremix_);
@@ -516,6 +539,9 @@ public:
     render_variables_ = openremix_ ? effective.openremix_variables() : effective.variables();
     settings(render_variables_);
     auto result = effective.json(openremix_);
+#ifdef REMIX_PLUS_API
+    if (!openremix_) result["remix_plus"] = {{"options_unsupported", optional_options_.unsupported}};
+#endif
     requested_settings_ = requested;
     effective_settings_ = result;
     return result;
@@ -1038,6 +1064,7 @@ private:
   std::vector<uint64_t> retained_;
   // What the runtime reads of Remix Plus's structs; empty for OpenRemix.
   remix_plus::Support plus_support_;
+  remix_plus::OptionalOptions optional_options_;
 #endif
   Json effective_settings_;
   studio::RenderSettings requested_settings_;
@@ -1100,7 +1127,10 @@ int main() {
         else if (op == "lights") response["result"] = renderer.update_lights(request);
         else if (op == "camera") renderer.camera(request.at("camera"));
         else if (op == "preview_transform") response["result"] = renderer.preview_transform(request);
-        else if (op == "settings") renderer.settings(request.at("settings"));
+        else if (op == "settings") {
+          renderer.settings(request.at("settings"));
+          if (request.contains("optional")) response["result"] = renderer.optional_settings(request.at("optional"));
+        }
         else if (op == "render_settings") response["result"] = renderer.render_settings(request.at("settings"));
         else if (op == "frame") response["result"] = renderer.frame();
         else if (op == "inspect_buffers") { response["result"] = Json::array(); describe_buffers(request.value("data", Json()), response["result"]); }

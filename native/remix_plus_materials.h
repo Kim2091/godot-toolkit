@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -182,4 +183,34 @@ inline void fill_material(const Json& material, const Support& support, Material
   }
 }
 
+// Runtime options a runtime may not have (a newer Remix Plus option on an older
+// runtime, or one a newer runtime dropped). SetConfigVariable answers
+// GENERAL_FAILURE for an option it does not know: the key is recorded and the
+// rest still applies, where checked() would stop "apply render settings" at the
+// first one. Any other error still throws. Values are strings, as for
+// SetConfigVariable.
+struct OptionalOptions {
+  // Keys the runtime refused, in the order first refused. A key it later takes leaves the list.
+  std::vector<std::string> unsupported;
+  // set: (key, value) -> remixapi_ErrorCode, the runtime's SetConfigVariable.
+  // Returns the keys refused for the first time, to log once.
+  template<typename Set> std::vector<std::string> apply(const Json& options, const Set& set) {
+    if (!options.is_object()) throw std::runtime_error("Optional render settings must be an object");
+    std::vector<std::string> refused;
+    for (auto it = options.begin(); it != options.end(); ++it) {
+      const auto& key = it.key();
+      const auto value = it.value().get<std::string>();
+      const remixapi_ErrorCode code = set(key.c_str(), value.c_str());
+      const auto known = std::find(unsupported.begin(), unsupported.end(), key);
+      if (code == REMIXAPI_ERROR_CODE_SUCCESS) {
+        if (known != unsupported.end()) unsupported.erase(known);
+        continue;
+      }
+      if (code != REMIXAPI_ERROR_CODE_GENERAL_FAILURE)
+        throw std::runtime_error("Set render setting " + key + " failed (Remix code " + std::to_string(code) + ")");
+      if (known == unsupported.end()) { unsupported.push_back(key); refused.push_back(key); }
+    }
+    return refused;
+  }
+};
 }

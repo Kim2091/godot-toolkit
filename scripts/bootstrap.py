@@ -214,7 +214,7 @@ def register_openremix(library, source):
 
 
 def remix_plus(source):
-    # Remix Plus (github.com/Kim2091/dxvk-remix) as the Remix renderer: the editor
+    # Remix Plus (github.com/RemixProjGroup/dxvk-remix) as the Remix renderer: the editor
     # gets its own worker built against Remix Plus's API headers (CMake
     # REMIX_PLUS_INCLUDE_DIR, see editor) and loads the runtime's d3d9.dll in place.
     library = source / "_output/d3d9.dll"

@@ -1,6 +1,7 @@
 // What the renderer worker chains on CreateMaterial for Remix Plus
 // (native/remix_plus_materials.h), without a runtime or a GPU. Built against
-// Remix Plus's API headers (REMIX_PLUS_INCLUDE_DIR).
+// Remix Plus's API headers (REMIX_PLUS_INCLUDE_DIR). Also the runtime options
+// that a runtime may not have (remix_plus::OptionalOptions).
 #include "remix_plus_materials.h"
 #include <cstring>
 #include <iostream>
@@ -229,6 +230,34 @@ int main() {
       exports = dev_exports;
       check(remix_plus::detect(query, version).json()["clear_coat"]["source"] == "export", "A failing query falls back to the exports");
       query_fails = false;
+    }
+    // Options a runtime does not have: recorded, the rest still set, nothing thrown.
+    {
+      std::map<std::string, std::string> runtime{{"rtx.known", ""}, {"rtx.later", ""}};
+      bool broken = false;
+      const auto set = [&](const char* key, const char* value) {
+        if (broken) return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
+        const auto found = runtime.find(key);
+        if (found == runtime.end()) return REMIXAPI_ERROR_CODE_GENERAL_FAILURE;
+        found->second = value;
+        return REMIXAPI_ERROR_CODE_SUCCESS;
+      };
+      remix_plus::OptionalOptions options;
+      const Json request = {{"rtx.unknown", "1"}, {"rtx.known", "2"}, {"rtx.later", "3"}};
+      auto refused = options.apply(request, set);
+      check(refused == std::vector<std::string>{"rtx.unknown"} && options.unsupported == refused, "An unknown option is recorded");
+      check(runtime["rtx.known"] == "2" && runtime["rtx.later"] == "3", "The other options are still set");
+      check(options.apply(request, set).empty() && options.unsupported.size() == 1, "A refusal is logged once");
+      runtime["rtx.unknown"] = "";
+      options.apply(request, set);
+      check(options.unsupported.empty() && runtime["rtx.unknown"] == "1", "An option the runtime takes later leaves the list");
+      broken = true;
+      bool thrown = false;
+      try { options.apply(request, set); } catch (const std::exception&) { thrown = true; }
+      check(thrown, "Errors other than an unknown option still throw");
+      thrown = false;
+      try { options.apply(Json::array(), set); } catch (const std::exception&) { thrown = true; }
+      check(thrown, "Optional settings are an object");
     }
     std::cout << "Remix Plus material submission matches the a077ade worker; detection falls back as planned\n";
     return 0;
