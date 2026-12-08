@@ -1,0 +1,119 @@
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Unknown Game"
+        string lightspeed_layer_type = "replacement"
+    }
+    endTimeCode = 100
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+over "RootNode"
+{
+    over "meshes"
+    {
+        over "mesh_0123456789ABCDEF"
+        {
+            def OmniGraph "LogicGraph"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "component"
+                token fabricCacheBacking = "Shared"
+                int2 fileFormatVersion = (1, 9)
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "camera" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    token node:type = "lightspeed.trex.logic.Camera"
+                    int node:typeVersion = 1
+                    custom float outputs:aspectRatio
+                    custom float outputs:farPlane
+                    custom float3 outputs:forward
+                    custom float outputs:fovDegrees
+                    custom float outputs:fovRadians
+                    custom float outputs:nearPlane
+                    custom float3 outputs:position
+                    custom float3 outputs:right
+                    custom float3 outputs:up
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (10, 20)
+                }
+
+                def OmniGraphNode "mesh_proximity" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom token inputs:easingType = "Cubic" (
+                        allowedTokens = ["Bounce", "Cubic", "EaseIn", "EaseInOut", "EaseOut", "Elastic", "Exponential", "Linear", "Sine"]
+                    )
+                    custom float inputs:fullActivationDistance
+                    custom float inputs:inactiveDistance
+                    custom rel inputs:target = </RootNode/meshes/mesh_0123456789ABCDEF/mesh> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom float3 inputs:worldPosition
+                    float3 inputs:worldPosition.connect = </RootNode/meshes/mesh_0123456789ABCDEF/LogicGraph/camera.outputs:position>
+                    token node:type = "lightspeed.trex.logic.MeshProximity"
+                    int node:typeVersion = 1
+                    custom float outputs:activationStrength
+                    custom float outputs:signedDistance
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (320, 0)
+                }
+
+                def OmniGraphNode "rtx_option_layer_action" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:blendStrength
+                    float inputs:blendStrength.connect = </RootNode/meshes/mesh_0123456789ABCDEF/LogicGraph/mesh_proximity.outputs:activationStrength>
+                    custom float inputs:blendThreshold
+                    custom token inputs:configPath = "configs/paranoia.conf"
+                    custom bool inputs:enabled
+                    custom float inputs:priority
+                    token node:type = "lightspeed.trex.logic.RtxOptionLayerAction"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (640, 0)
+                }
+
+                def Backdrop "Frame" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    uniform token ui:description = "Where the camera is"
+                    uniform float2 ui:nodegraph:node:pos = (-20, -30)
+                    uniform float2 ui:nodegraph:node:size = (725, 367)
+                }
+
+                def OmniGraphNode "rtx_option_layer_action_01" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:blendStrength
+                    float inputs:blendStrength.connect = </RootNode/meshes/mesh_0123456789ABCDEF/LogicGraph/mesh_proximity.outputs:activationStrength>
+                    custom float inputs:blendThreshold
+                    custom token inputs:configPath = "configs/paranoia.conf"
+                    custom bool inputs:enabled
+                    custom float inputs:priority
+                    token node:type = "lightspeed.trex.logic.RtxOptionLayerAction"
+                    int node:typeVersion = 1
+                    uniform token ui:nodegraph:node:expansionState = "open"
+                    uniform float2 ui:nodegraph:node:pos = (680, 40)
+                }
+            }
+        }
+    }
+}
+

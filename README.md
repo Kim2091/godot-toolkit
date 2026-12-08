@@ -16,8 +16,12 @@ authored for the game's runtime.
 
 ## Remix Logic
 
-Remix Logic graphs (OmniGraph prims under a mesh or light replacement) are read and edited natively; the editor UI
-is to follow. The document ops (`logic_list`, `logic_describe`, `logic_validate`, `logic_create`, `logic_delete`,
+Remix Logic graphs (OmniGraph prims under a mesh or light replacement) are edited in the Logic tab beside the
+viewport. Pick a graph, or select a captured mesh or light and press New graph. Right-click the canvas (or drag a
+wire into empty space) to search the components; a dropped wire connects the node picked for it. Inputs no wire
+feeds are edited on the node; a prim target can take the prim selected in the scene. Frame puts a box around the
+selected nodes; copy, paste, duplicate and delete use the usual shortcuts. The list under the graph shows what the
+runtime would refuse or ignore; activate an entry to go to its node. The document ops (`logic_list`, `logic_describe`, `logic_validate`, `logic_create`, `logic_delete`,
 `logic_add_node`, `logic_remove_nodes`, `logic_set_value`, `logic_connect`, `logic_disconnect`, `logic_move`,
 `logic_frame`, `logic_copy`, `logic_paste`, `logic_duplicate`) share the project's undo history and report
 `scene_update: "logic"`, so the viewport is not redrawn. They write what RTX Remix Toolkit writes and refuse what

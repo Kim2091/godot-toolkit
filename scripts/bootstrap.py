@@ -338,6 +338,7 @@ def main():
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/render_settings_test.gd"])
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/game_link_test.gd"])
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/parent_picker_test.gd"])
+        run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/logic_editor_test.gd"])
     if args.target == "gpu-test":
         stage_remix_features()
         run([godot_binary(), "--path", ROOT / "app", "--script", "res://tests/capture_categories_smoke.gd"])
