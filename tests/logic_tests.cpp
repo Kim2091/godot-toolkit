@@ -5,6 +5,7 @@
 // the validator reports as rules.json expects.
 #include "document.h"
 #include "logic.h"
+#include "usda_text.h"
 #include <algorithm>
 #include <chrono>
 #include <functional>
@@ -40,33 +41,27 @@ const std::string sample = "/RootNode/meshes/mesh_1D5BEF743BE54A65";
 // Failures that let the rest of a section run; main reports them all.
 std::vector<std::string> failures;
 void expect(bool condition, const std::string& message) { if (!condition) failures.push_back(message); }
-// Kit on Windows writes CRLF line ends and keeps a raw CR inside a multi-line
-// string; USD 25.11 on Linux writes LF and spells that CR as the escape \r. Both
-// hold the same values. This drops both spellings, for diagnostics only.
-std::string without_cr(std::string text) {
-  text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
-  for (size_t at = text.find("\\r\n"); at != std::string::npos; at = text.find("\\r\n", at)) text.erase(at, 2);
-  return text;
-}
-
-// Gate L1 on the upstream fixture.
-void round_trip(const fs::path& root) {
-  const auto directory = root / "l1";
-  fs::copy(fs::path(FIXTURE_DIR) / "logic/upstream/RemixLogicExamples", directory, fs::copy_options::recursive);
+// Gate L1 on NVIDIA's sample mod, in the two forms a mod comes in: as RTX Remix
+// Toolkit saved it on Windows (CRLF line ends), and as USD writes it (LF). Saving
+// keeps a file's line ends, so a save is byte for byte the file, except for one
+// documented spelling: a raw CR inside a multi-line string (Kit's) is written as
+// the escape \r (USD's). usda_escaped_string_crs gives the file in that spelling.
+void round_trip(const fs::path& root, const std::string& fixture, bool crlf) {
+  const auto directory = root / ("l1-" + fixture);
+  fs::create_directories(directory);
+  fs::copy_file(fs::path(FIXTURE_DIR) / "logic/upstream" / fixture / "mod.usda", directory / "mod.usda");
   const auto file = directory / "mod.usda";
   const auto original = text(file);
+  check(editor::usda_uses_crlf(original) == crlf, fixture + ": line ends of the fixture");
+  const auto expected = editor::usda_escaped_string_crs(original);
   editor::Document document;
   document.open(file);
   document.dispatch({{"op", "logic_catalogue"}, {"path", CATALOGUE_DIR}});
   auto layer = document.stage()->GetEditTarget().GetLayer();
-  // The strict gate stays strict. The fixture was written by Kit on Windows with
-  // CRLF line ends, which USD on Linux writes as LF; say whether that is the only
-  // difference.
-  if (editor::layer_text(layer) != original) {
-    std::ofstream(root / "l1-usd-export.usda", std::ios::binary) << editor::layer_text(layer);
-    expect(false, std::string("USD must write the sample mod exactly as RTX Remix Toolkit did (gate L1); USD's text: ") +
-                  (root / "l1-usd-export.usda").string() + (without_cr(editor::layer_text(layer)) == without_cr(original)
-                    ? " (identical apart from line ends and how a CR inside a string is written)" : " (differs beyond line ends)"));
+  const auto written = editor::usda_line_ends(editor::layer_text(layer), editor::file_uses_crlf(file));
+  if (written != expected) {
+    std::ofstream(directory / "usd-export.usda", std::ios::binary) << written;
+    expect(false, fixture + ": USD must write the sample mod as RTX Remix Toolkit did (gate L1); USD's text: " + (directory / "usd-export.usda").string());
   }
   const auto graphs = document.describe()["logic_graphs"];
   check(graphs.size() == 4, "The sample mod has four graphs, not " + graphs.dump());
@@ -87,27 +82,56 @@ void round_trip(const fs::path& root) {
   document.dispatch({{"op", "logic_move"}, {"graph", graph}, {"positions", {{"remap", {position[0], position[1]}}}}});
   document.dispatch({{"op", "logic_set_value"}, {"graph", graph}, {"node", "constant_float"}, {"port", "inputs:value"}, {"value", 1}});
   check(document.revision() == revision, "No-op logic edits leave the layer as it was");
-  const auto written = fs::last_write_time(file);
+  const auto modified = fs::last_write_time(file);
   document.save();
-  check(text(file) == original && fs::last_write_time(file) == written, "Saving an untouched mod does not rewrite it");
-  // One scripted edit: exactly that attribute's line changes.
+  check(text(file) == original && fs::last_write_time(file) == modified, "Saving an untouched mod does not rewrite it");
+  // One scripted edit: exactly that attribute's line changes, with the file's line end.
   const auto result = document.dispatch({{"op", "logic_set_value"}, {"graph", graph}, {"node", "constant_float_01"}, {"port", "inputs:value"}, {"value", 0.5}});
   check(result["scene_update"] == "logic", "A logic edit does not redraw the viewport");
   document.save();
-  auto changed_lines = [](const std::string& a, const std::string& b) {
-    const auto before = lines(a), after = lines(b);
-    std::vector<std::string> changed;
-    if (before.size() != after.size()) return std::vector<std::string>{"line count " + std::to_string(before.size()) + " -> " + std::to_string(after.size())};
-    for (size_t i = 0; i < before.size(); ++i) if (before[i] != after[i]) changed.push_back(after[i]);
-    return changed;
-  };
   const auto saved = text(file);
-  const auto strict = changed_lines(original, saved);
-  const auto content = changed_lines(without_cr(original), without_cr(saved));
-  expect(strict.size() == 1, "One edit changes one line (gate L1): " + std::to_string(strict.size()) + " lines changed byte for byte, " +
-         std::to_string(content.size()) + " apart from line ends and CR spelling");
-  check(content.size() == 1 && content[0] == "                    custom float inputs:value = 0.5",
-        "One edit changes one attribute line: " + (content.empty() ? std::string("none") : content[0]));
+  check(editor::usda_uses_crlf(saved) == crlf, fixture + ": a save keeps the file's line ends");
+  const auto before = lines(expected), after = lines(saved);
+  std::vector<std::string> changed;
+  if (before.size() == after.size())
+    for (size_t i = 0; i < before.size(); ++i) if (before[i] != after[i]) changed.push_back(after[i]);
+  const std::string edited = std::string("                    custom float inputs:value = 0.5") + (crlf ? "\r" : "");
+  if (before.size() != after.size() || changed.size() != 1 || changed[0] != edited) {
+    std::ofstream(directory / "saved.usda", std::ios::binary) << saved;
+    expect(false, fixture + ": one edit changes exactly one line (gate L1): " + std::to_string(changed.size()) + " changed, " +
+           std::to_string(before.size()) + " -> " + std::to_string(after.size()) + " lines; saved text: " + (directory / "saved.usda").string());
+  }
+}
+
+// Every layer the toolkit saves keeps its file's line ends: a project's own mod
+// layer in CRLF stays CRLF through a save and into a package; a new layer is LF.
+void line_ends(const fs::path& root) {
+  const auto directory = root / "line_ends";
+  editor::Document created;
+  created.create(fs::path(FIXTURE_DIR) / "capture.usda", directory / "project.usda");
+  const auto mod = directory / "mod.usda";
+  check(!editor::usda_uses_crlf(text(mod)), "A new mod layer is written as USD writes it (LF)");
+  const auto crlf = editor::usda_line_ends(text(mod), true);  // read before the stream truncates the file
+  { std::ofstream(mod, std::ios::binary) << crlf; }
+  check(editor::usda_uses_crlf(text(mod)), "The mod layer was rewritten with CRLF for the test");
+  editor::Document document;
+  document.open(directory / "project.usda");
+  document.dispatch({{"op", "set_authoring_property"}, {"path", "/RootNode/instances/inst_0123456789ABCDEF_0/mesh"}, {"property", "doubleSided"}, {"value", true}});
+  document.save();
+  const auto saved = text(mod);
+  check(editor::usda_uses_crlf(saved) && saved.find("doubleSided") != std::string::npos, "A CRLF mod layer is saved as CRLF");
+  for (size_t at = saved.find('\n'); at != std::string::npos; at = saved.find('\n', at + 1))
+    check(at > 0 && saved[at - 1] == '\r', "Every line of the saved CRLF layer ends with CRLF");
+  document.package(directory / "package");
+  bool packaged = false;
+  for (const auto& entry : fs::recursive_directory_iterator(directory / "package")) {
+    if (entry.path().extension() != ".usda") continue;
+    const auto layer = text(entry.path());
+    if (layer.find("doubleSided") == std::string::npos) continue;
+    packaged = true;
+    check(editor::usda_uses_crlf(layer), "The packaged copy of a CRLF layer is CRLF: " + entry.path().string());
+  }
+  check(packaged, "The edit reaches the package");
 }
 
 // Every op on a project made from a capture: undo and redo give identical text.
@@ -275,7 +299,9 @@ int main() {
   fs::create_directories(root);
   int status = 0;
   for (const auto& [name, section] : std::vector<std::pair<const char*, std::function<void()>>>{
-         {"round trip", [&] { round_trip(root); }}, {"operations", [&] { operations(root); }},
+         {"round trip, CRLF", [&] { round_trip(root, "RemixLogicExamples", true); }},
+         {"round trip, LF", [&] { round_trip(root, "RemixLogicExamples-lf", false); }},
+         {"line ends", [&] { line_ends(root); }}, {"operations", [&] { operations(root); }},
          {"path rewrite", path_rewrite}, {"rules", rules}}) {
     try { section(); } catch (const std::exception& error) { failures.push_back(std::string(name) + ": " + error.what()); }
   }
