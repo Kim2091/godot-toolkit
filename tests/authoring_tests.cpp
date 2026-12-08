@@ -47,6 +47,24 @@ int main() {
     check(field(doc, mesh, "doubleSided")["value"] == false, "Reset must reveal the inherited default");
     doc.undo(); check(field(doc, mesh, "doubleSided")["value"] == true, "Reset must be undoable");
     doc.redo(); check(field(doc, mesh, "doubleSided")["value"] == false, "Reset redo");
+    // Every category RTX Remix reads from a mod's mesh is editable, and reaches the
+    // instance flags the viewport submits.
+    {
+      size_t categories = 0;
+      for (const auto& f : doc.inspect(mesh)["authoring"]["fields"])
+        if (f["group"] == "Remix Categories") {
+          ++categories;
+          check(f["property"].get<std::string>().rfind("remix_category:", 0) == 0 && f["type"] == "bool" && f.contains("tooltip"),
+                "Remix categories are tooltipped booleans");
+        }
+      check(categories == 25, "All 25 of RTX Remix's mesh categories are offered");
+      const auto before = doc.scene()["meshes"][0]["surfaces"][0]["category_flags"];
+      set(mesh, "remix_category:hair_cards", true);
+      check(field(doc, mesh, "remix_category:hair_cards")["overridden"].get<bool>(), "A category edit lands in the edit layer");
+      check(doc.scene()["meshes"][0]["surfaces"][0]["category_flags"] != before, "A category edit reaches the viewport's instance flags");
+      doc.undo();
+      check(doc.scene()["meshes"][0]["surfaces"][0]["category_flags"] == before, "A category edit is undoable");
+    }
     set(shader, "inputs:metallic_constant", 0.8);
     check(std::abs(doc.scene()["materials"][0]["metallic"].get<float>() - 0.8f) < 0.001, "Omitted shader inputs must be authorable");
     set(material, "inputs:wrap_mode_u", 2);

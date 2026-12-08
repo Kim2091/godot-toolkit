@@ -64,9 +64,42 @@ Json fields_for(const UsdPrim& selected) {
   }
   if (UsdGeomMesh(selected)) {
     add("doubleSided", "Double-sided", "Object", "bool", false, 0, 1, "bool");
-    add("remix_category:ignore_alpha_channel", "Ignore alpha channel", "Remix Categories", "bool", false, 0, 1, "bool");
-    add("remix_category:alpha_blend_to_cutout", "Force cutout", "Remix Categories", "bool", false, 0, 1, "bool")
-      ["tooltip"] = "Render blended surfaces as cutouts using Remix's global cutout threshold.";
+    // Every category RTX Remix reads from a mod's mesh (its remix_category_names.h),
+    // in its order. The viewport composes them with the capture's (capture_categories.cpp)
+    // for every renderer; OpenRemix acts on the ones marked.
+    struct Category { const char* name; const char* label; const char* tooltip; bool openremix; };
+    static constexpr Category categories[] = {
+      {"world_ui", "World UI", "A UI element placed in the scene, moving in 3D space rather than on the screen.", false},
+      {"world_matte", "World matte", "The background behind a changing world UI element: pushed back behind it.", false},
+      {"sky", "Sky", "Part of the sky: drawn as far away at all times, with no parallax.", true},
+      {"ignore", "Ignore", "Skipped: not drawn and not ray traced, for raster effects or geometry unsuited to ray tracing.", true},
+      {"ignore_lights", "Ignore lights", "Lights drawn with this are not ray traced.", false},
+      {"ignore_anti_culling", "Ignore anti-culling", "Kept alive by anti-culling where the game's culling differs from Remix's.", false},
+      {"ignore_motion_blur", "Ignore motion blur", "No motion blur on this mesh.", false},
+      {"ignore_opacity_micromap", "Ignore opacity micromap", "No opacity micromap is built for this mesh.", false},
+      {"ignore_alpha_channel", "Ignore alpha channel", "Draw as opaque, ignoring the texture's alpha.", true},
+      {"hidden", "Hidden", "Not drawn, but still captured: hides an object until it is replaced. Ignore is cheaper.", true},
+      {"particle", "Particle", "A billboard-like blended particle, rendered with Remix's cheaper particle method.", false},
+      {"beam", "Beam", "A particle or emissive sheet shaped like a beam (a laser), turned about its axis in reflections.", false},
+      {"decal_Static", "Decal", "Blended over the surface beneath it, with a small offset against coplanar geometry.", true},
+      {"decal_dynamic", "Dynamic decal", "Deprecated in Remix: use Decal. A spawned decal such as a bullet hole, offset per quad.", true},
+      {"decal_single_offset", "Single offset decal", "Deprecated in Remix: use Decal. One shared offset for the whole draw.", true},
+      {"decal_no_offset", "No offset decal", "Deprecated in Remix: use Decal. A decal the game already offsets from its surface.", true},
+      {"alpha_blend_to_cutout", "Force cutout", "Render blended surfaces as cutouts using Remix's global cutout threshold.", false},
+      {"terrain", "Terrain", "Baked with the other terrain textures into one terrain texture for ray tracing.", true},
+      {"animated_water", "Animated water", "Animates its normals as basic water (with rtx.opaqueMaterial.layeredWaterNormalEnable).", false},
+      {"third_person_player_model", "Third-person player model", "Part of the third-person player: in shadows and reflections, not in the camera's view.", true},
+      {"third_person_player_body", "Third-person player body", "The third-person player's body, with Third-person player model: the anchor for nearby parts.", true},
+      {"ignore_baked_lighting", "Ignore baked lighting", "Drops the game's texture factor and vertex colours, where they hold baked lighting.", false},
+      {"particle_emitter", "Particle emitter", "Emits particles that take this mesh's material.", false},
+      {"smooth_normals", "Smooth normals", "Smooth normals are made for this mesh on the GPU, for geometry that lacks them.", false},
+      {"hair_cards", "Hair cards", "Alpha-tested hair cards: fine detail kept, drawn as cutouts, no backface culling.", false},
+    };
+    for (const auto& category : categories) {
+      const auto name = std::string("remix_category:") + category.name;
+      add(name.c_str(), category.label, "Remix Categories", "bool", false, 0, 1, "bool")["tooltip"] =
+        std::string(category.tooltip) + (category.openremix ? " Remix, Remix Plus and OpenRemix." : " Remix and Remix Plus; OpenRemix ignores it.");
+    }
   }
   if (UsdLuxLightAPI(selected)) {
     // Captured lights keep their brightness in their colour (Remix captures author
