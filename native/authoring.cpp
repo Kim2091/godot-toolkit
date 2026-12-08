@@ -180,6 +180,9 @@ Json fields_for(const UsdPrim& selected) {
       ["tooltip"] = "Frames per second of the sprite sheet across all textures. Zero turns animation off.";
     add("inputs:sprite_sheet_cols", "Sprite Sheet Columns", "Animation", "int", 1, 1, 255);
     add("inputs:sprite_sheet_rows", "Sprite Sheet Rows", "Animation", "int", 1, 1, 255);
+    // AperturePBR_Opacity and AperturePBR_Translucent both have it. OpenRemix reads it on neither.
+    toggle("inputs:enable_emission_animated_only", "Animate Emission Only", "Animation")
+      ["tooltip"] = "Play the sprite sheet on the emissive map only; the other maps keep the whole texture. Remix Plus.";
   };
   auto filtering = [&] {
     auto& filter = add("inputs:filter_mode", "Texture Filtering Mode", "Filtering", "uint", 1);
@@ -252,8 +255,6 @@ Json fields_for(const UsdPrim& selected) {
   iridescence();
   emission("Emissive Mask Map");
   shared();
-  toggle("inputs:enable_emission_animated_only", "Animate Emission Only", "Animation")
-    ["tooltip"] = "Play the sprite sheet on the emissive map only; the other maps keep the whole texture. Remix Plus.";
   // Texture transform (Remix Plus): applied to every map of the material.
   auto& scale = add("inputs:texture_scale", "Scale", "Texture Transform", "float2", {1, 1}, -65504, 65504, "vector");
   scale["axes"] = {"U", "V"};

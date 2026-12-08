@@ -877,6 +877,15 @@ private:
     remixapi_MaterialInfoTextureTransformEXT texture_transform{};
     remixapi_MaterialInfoOpaqueClearCoatEXT clear_coat{};
     remixapi_MaterialInfoOpaqueSpecGlossEXT spec_gloss{};
+    // The sprite sheet extension serves glass and water too (the runtime reads it for
+    // its translucent materials as well). Chained first, as before, so an opaque
+    // material's chain keeps its order.
+    if (!openremix_ && plus.value("emission_animated_only", false)) {
+      sprite_sheet.emissionAnimatedOnly = 1;
+      sprite_sheet.sType = remixapi_StructType(0x4E56000C);
+      sprite_sheet.pNext = info.pNext;
+      info.pNext = &sprite_sheet;
+    }
     if (!openremix_ && data.value("kind", std::string("opaque")) != "translucent") {
       const auto unit = [&](const Json& v, float fallback) { return finite(v.is_number() ? v.get<float>() : fallback, fallback, 0, 1); };
       const auto available = [&](const char* version) {
@@ -886,10 +895,6 @@ private:
       const auto chain = [&](auto& ext, remixapi_StructType type) {
         ext.sType = type; ext.pNext = info.pNext; info.pNext = &ext;
       };
-      if (plus.value("emission_animated_only", false)) {
-        sprite_sheet.emissionAnimatedOnly = 1;
-        chain(sprite_sheet, remixapi_StructType(0x4E56000C));
-      }
       if (const auto tint = plus.find("albedo_tint"); tint != plus.end() && tint->size() == 3 && available("remixapi_GetMaterialAlbedoTintVersion")) {
         albedo_tint.albedoTint = {finite((*tint)[0], 1, 0, 16), finite((*tint)[1], 1, 0, 16), finite((*tint)[2], 1, 0, 16)};
         chain(albedo_tint, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT);

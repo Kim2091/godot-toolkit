@@ -125,6 +125,13 @@ int main() {
     set(shader, "inputs:thin_walled", true); set(shader, "inputs:transmittance_measurement_distance", 4);
     glass = doc.scene()["materials"][0];
     check(glass["thin_walled"] == true && glass["transmittance_distance"] == 4, "Translucent body controls reach the renderer snapshot");
+    // AperturePBR_Translucent animates its emissive map alone too (Remix Plus).
+    check(field(doc, shader, "inputs:enable_emission_animated_only")["group"] == "Animation", "Glass offers emission-only animation");
+    check(glass["remix_plus"]["emission_animated_only"] == false, "Emission-only animation is off on glass until authored");
+    set(shader, "inputs:enable_emission_animated_only", true);
+    check(doc.scene()["materials"][0]["remix_plus"]["emission_animated_only"] == true, "Emission-only animation on glass reaches the viewport");
+    doc.undo();
+    check(doc.scene()["materials"][0]["remix_plus"]["emission_animated_only"] == false, "Emission-only animation on glass is undoable");
     doc.dispatch({{"op", "set_material_model"}, {"path", material}, {"model", "opaque"}});
     check(doc.scene()["materials"][0]["kind"] == "opaque", "Materials convert back to opaque");
     doc.undo(); check(doc.scene()["materials"][0]["kind"] == "translucent", "Surface model undo");
