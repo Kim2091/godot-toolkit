@@ -31,6 +31,14 @@ loads another `.ogn` folder or a catalogue JSON file. `logic_tests` checks NVIDI
 that each parser rule in `tests/fixtures/logic/rules.usda` is reported; `logic_model_tests` checks the validator
 without USD.
 
+## Line ends
+
+USD writes `.usda` text with LF line ends. A layer read from a file with CRLF line ends (RTX Remix Toolkit on Windows
+writes those) is saved with CRLF again, and so is its copy in a packaged mod, so a save changes only what was
+edited. New layers are written with LF. Newlines inside strings are values and are never changed; the one
+difference a save may show beyond the edit is USD's spelling of a carriage return inside a multi-line string: a raw
+CR in the file comes back as the escape `\r`, which reads as the same value.
+
 ## Golden checks
 
 `golden_tests` compares the scene JSON and the exported `mod.usda` of the test fixtures with `tests/fixtures/golden`.

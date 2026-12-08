@@ -123,5 +123,11 @@ using TextureConverter = std::function<void(const fs::path&, const fs::path&, co
 Json ingest_asset(const Json& request, const fs::path& project_directory,
                   const TextureConverter& convert = {}, const std::function<bool()>& canceled = {});
 std::string layer_text(const pxr::SdfLayerHandle& layer);
+// Whether the file at path is .usda text whose lines end with CRLF.
+bool file_uses_crlf(const fs::path& path);
+// Writes a layer to a file. A .usda layer is written with CRLF line ends when
+// crlf is set (native/usda_text.h), so a file keeps the line ends it was read with.
+void write_layer(const pxr::SdfLayerHandle& layer, const fs::path& path, bool crlf);
+// Saves a layer over its file, keeping that file's line ends.
 void atomic_save_layer(const pxr::SdfLayerHandle& layer);
 }

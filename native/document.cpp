@@ -1,6 +1,7 @@
 #include "document.h"
 #include "usd_authoring.h"
 #include "logic.h"
+#include "usda_text.h"
 
 #include <chrono>
 #include <cmath>
@@ -145,11 +146,33 @@ std::string layer_text(const SdfLayerHandle& layer) {
   return text;
 }
 
+bool file_uses_crlf(const fs::path& path) {
+  if (path.extension() != ".usda") return false;
+  std::ifstream file(path, std::ios::binary);
+  std::string head(4096, '\0');
+  file.read(head.data(), std::streamsize(head.size()));
+  head.resize(size_t(file.gcount()));
+  return usda_uses_crlf(head);
+}
+
+void write_layer(const SdfLayerHandle& layer, const fs::path& path, bool crlf) {
+  if (!crlf || path.extension() != ".usda") {
+    if (!layer->Export(path.string())) throw std::runtime_error("Could not write " + path.string());
+    return;
+  }
+  std::string text;
+  if (!layer->ExportToString(&text)) throw std::runtime_error("Could not serialize " + path.string());
+  std::ofstream file(path, std::ios::binary | std::ios::trunc);
+  file << usda_line_ends(text, true);
+  file.close();
+  if (!file) throw std::runtime_error("Could not write " + path.string());
+}
+
 void atomic_save_layer(const SdfLayerHandle& layer) {
   fs::path path(layer->GetRealPath());
   if (path.empty()) throw std::runtime_error("Cannot save an anonymous layer");
   auto temp = path.parent_path() / (path.stem().string() + ".saving" + path.extension().string());
-  if (!layer->Export(temp.string())) throw std::runtime_error("Could not write " + temp.string());
+  write_layer(layer, temp, file_uses_crlf(path));
 #ifdef _WIN32
   // The replacement must work when the destination already exists on Windows.
   if (!MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
@@ -1168,7 +1191,8 @@ void Document::export_mod(const fs::path& directory, bool link_assets) {
     });
     for (size_t i = 0; i < offsets.size(); ++i) snapshot->SetSubLayerOffset(offsets[i], i);
     auto package_root = temp / "mod.usda";
-    if (!snapshot->Export(package_root.string())) throw std::runtime_error("Could not create package root");
+    // Packaged layers keep the line ends of the files they come from.
+    write_layer(snapshot, package_root, file_uses_crlf(root->GetRealPath()));
     std::vector<SdfLayerRefPtr> layers;
     std::vector<std::string> asset_files, missing;
     const bool resolved = UsdUtilsComputeAllDependencies(SdfAssetPath(package_root.string()), &layers, &asset_files, &missing);
@@ -1254,7 +1278,7 @@ void Document::export_mod(const fs::path& directory, bool link_assets) {
       });
       const auto layer_offsets = layer->GetSubLayerOffsets();
       for (size_t i = 0; i < layer_offsets.size(); ++i) copy->SetSubLayerOffset(layer_offsets[i], i);
-      if (!copy->Export((temp / destination).string())) throw std::runtime_error("Failed to write packaged USD");
+      write_layer(copy, temp / destination, file_uses_crlf(source));
     }
     fs::rename(temp, fs::absolute(directory));
   } catch (...) { fs::remove_all(temp); throw; }
