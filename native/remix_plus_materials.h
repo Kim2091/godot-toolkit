@@ -107,7 +107,8 @@ inline const std::vector<KnownStruct>& material_structs() {
 }
 
 // What the runtime reads, filled once after Startup. Empty for OpenRemix, and
-// empty means nothing of Remix Plus is chained.
+// empty means nothing of Remix Plus is chained. An entry may have revision 0:
+// the runtime's query said it skips the struct.
 struct Support {
   struct Entry { uint32_t revision = 0; Source source = Source::none; };
   std::map<uint32_t, Entry> structs;  // by sType
@@ -128,10 +129,12 @@ struct Support {
   }
 };
 
-// Fills the support table. QueryStructSupport first; where it is missing or
-// answers 0, the struct's named version export (the only detection on Remix
-// Plus's dev line today). A struct that was always chained unchecked stays so,
-// with revision 1, when neither answers.
+// Fills the support table. A runtime with remixapi_QueryStructSupport (the int
+// line) answers for every struct, and its answer is final: 0 means the runtime
+// skips the struct, so it is not chained, whatever else the runtime exports.
+// Only where the query is missing (the dev line) or fails are the named version
+// exports asked; a struct that was always chained unchecked stays so, with
+// revision 1, when neither answers.
 // query: the runtime's remixapi_QueryStructSupport, or null.
 // version: the value of a named remixapi_Get*Version export, 0 when absent.
 inline Support detect(QueryStructSupportFn query, const std::function<uint32_t(const char*)>& version) {
@@ -139,13 +142,13 @@ inline Support detect(QueryStructSupportFn query, const std::function<uint32_t(c
   for (const auto& known : material_structs()) {
     Support::Entry entry;
     uint32_t revision = 0;
-    if (query && query(function_create_material, known.type, &revision) == REMIXAPI_ERROR_CODE_SUCCESS && revision)
+    if (query && query(function_create_material, known.type, &revision) == REMIXAPI_ERROR_CODE_SUCCESS)
       entry = {revision, Source::query};
     else if (known.version_export && version && (revision = version(known.version_export)) >= 1)
       entry = {revision, Source::version_export};
     else if (known.unchecked)
       entry = {1, Source::unchecked};
-    if (entry.revision) support.structs[uint32_t(known.type)] = entry;
+    if (entry.source != Source::none) support.structs[uint32_t(known.type)] = entry;
   }
   return support;
 }

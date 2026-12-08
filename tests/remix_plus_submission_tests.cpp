@@ -241,8 +241,9 @@ int main() {
       check(glass_info.pNext == nullptr, "Nor for OpenRemix's glass");
     }
 
-    // Detection: QueryStructSupport first, the named exports where it is missing
-    // or answers 0, and the two structs that were always sent stay sent.
+    // Detection: QueryStructSupport's answer is final where it exists; the named
+    // exports only where it is missing or fails, and then the two structs that
+    // were always sent stay sent.
     {
       exports = {};
       answers = {};
@@ -257,22 +258,34 @@ int main() {
       check(support.json()["clear_coat"]["source"] == "export" && support.json()["spec_gloss"]["source"] == "export" &&
             support.json()["albedo_tint"]["source"] == "export", "Dev today: named exports");
 
-      // A newer runtime whose table answers for some structs only (the BSDF
-      // branch answers for spec/gloss and the albedo tint, not the clear coat).
+      // The int line: its QueryStructSupport answers for spec/gloss and the
+      // albedo tint, and 0 for the texture transform, the clear coat and the
+      // sprite sheet, which it lacks. Its answer is final, even where an export
+      // or the old unchecked default would say otherwise.
       answers = {{uint32_t(REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT), 1}, {uint32_t(REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT), 2}};
       support = remix_plus::detect(query, version);
       check(support.json()["spec_gloss"]["source"] == "query" && support.revision(REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT) == 2,
             "QueryStructSupport is asked first");
-      check(support.json()["clear_coat"]["source"] == "export", "A struct the query answers 0 for falls back to its export");
-      check(support.json()["texture_transform"]["source"] == "unchecked", "A struct the query answers 0 for and that was always sent stays sent");
+      check(support.json()["clear_coat"] == Json{{"revision", 0}, {"source", "query"}}, "A query's 0 is final, even with the export present");
+      check(support.json()["texture_transform"] == Json{{"revision", 0}, {"source", "query"}} &&
+            support.json()["sprite_sheet"] == Json{{"revision", 0}, {"source", "query"}}, "A query's 0 is final for the structs that were always sent");
+      {
+        remixapi_MaterialInfo info{};
+        remix_plus::MaterialChain chain;
+        remix_plus::fill_material(material, support, chain);
+        chain.link(info);
+        check(chain_of(info) == std::vector<remixapi_StructType>{REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT},
+              "The int line gets only what its query reports");
+      }
       exports = {};
       support = remix_plus::detect(query, version);
-      check(!support.reads(CLEAR_COAT), "Neither the query nor an export: not chained");
+      check(!support.reads(CLEAR_COAT) && !support.reads(TEXTURE_TRANSFORM), "Neither the query nor an export: not chained");
       answers[uint32_t(remix_plus::sprite_sheet_type)] = 3;
       check(remix_plus::detect(query, version).json()["sprite_sheet"] == Json{{"revision", 3}, {"source", "query"}}, "The query's revision is kept");
       query_fails = true;
       exports = dev_exports;
-      check(remix_plus::detect(query, version).json()["clear_coat"]["source"] == "export", "A failing query falls back to the exports");
+      check(remix_plus::detect(query, version).json()["clear_coat"]["source"] == "export" &&
+            remix_plus::detect(query, version).json()["texture_transform"]["source"] == "unchecked", "A failing query falls back to the exports");
       query_fails = false;
     }
     // Options a runtime does not have: recorded, the rest still set, nothing thrown.
@@ -303,7 +316,7 @@ int main() {
       try { options.apply(Json::array(), set); } catch (const std::exception&) { thrown = true; }
       check(thrown, "Optional settings are an object");
     }
-    std::cout << "Remix Plus material submission matches the a077ade worker; detection falls back as planned\n";
+    std::cout << "Remix Plus material submission matches the a077ade worker; detection trusts the query and falls back as planned\n";
     return 0;
   } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

@@ -191,8 +191,8 @@ public:
       retained_api_.update = reinterpret_cast<PFN_remixapi_UpdateRetainedInstances>(symbol("remixapi_UpdateRetainedInstances"));
       retained_api_.destroy = reinterpret_cast<PFN_remixapi_DestroyRetainedInstances>(symbol("remixapi_DestroyRetainedInstances"));
       retained_api_.draw = reinterpret_cast<PFN_remixapi_DrawRetainedInstances>(symbol("remixapi_DrawRetainedInstances"));
-      // QueryStructSupport first, the named version exports where it is missing
-      // or silent (Remix Plus's dev line has only the exports).
+      // QueryStructSupport where the runtime has it (its answer is final), the
+      // named version exports where it does not (Remix Plus's dev line).
       plus_support_ = remix_plus::detect(reinterpret_cast<remix_plus::QueryStructSupportFn>(symbol("remixapi_QueryStructSupport")), [&](const char* name) {
         auto version = reinterpret_cast<uint32_t (*)()>(symbol(name));
         return version ? version() : 0u;

@@ -7,8 +7,10 @@ Alternative to [toolkit-remix](https://github.com/NVIDIAGameWorks/toolkit-remix)
 ## Remix Plus in the viewport
 
 With a Remix Plus checkout (`REMIX_PLUS_INCLUDE_DIR`), the Remix renderer uses the `remix-renderer-plus` worker. After
-startup it asks the runtime which material structs it reads (`remixapi_QueryStructSupport`, or the named
-`remixapi_Get*Version` exports on runtimes without it) and sends only those: the sprite sheet struct (emission-only
+startup it asks the runtime which material structs it reads and sends only those. A runtime with
+`remixapi_QueryStructSupport` (the int line) has the final word: a struct it answers 0 for is never sent. Runtimes
+without it (the dev line) are asked through the named `remixapi_Get*Version` exports, and there the sprite sheet and
+texture transform structs, which have none, are sent unchecked. What is sent: the sprite sheet struct (emission-only
 animation) for opaque and translucent materials, the others for opaque materials only. Runtime options a runtime does not have
 are logged and skipped instead of stopping the render settings. The inspector dims fields the active renderer does
 not show, and says which fields (such as the Remix Flags) show in game only; they stay editable, since a mod is
