@@ -316,12 +316,15 @@ Json fields_for(const UsdPrim& selected) {
     ["tooltip"] = "A second, glossy layer over the material, like lacquer or varnish. 0 turns it off. Remix Plus.";
   add("inputs:clear_coat_roughness", "Clear Coat Roughness", "Clear Coat", "float", 0.f, 0, 1)
     ["tooltip"] = "The coat's roughness. Lacquer is about 0.02 to 0.1. Remix Plus.";
+  // Remix Plus takes the pearlescent tint through its API only: it does not read
+  // pearlescent_* from a mod yet. Drop the "viewport only" note once it does.
+  constexpr const char* pearl_only = " Remix Plus, viewport only until the runtime reads it from a mod.";
   add("inputs:pearlescent_color", "Pearlescent Color", "Clear Coat", "color3f", {0, 0, 0}, 0, 1, "color")
-    ["tooltip"] = "The colour the albedo turns to at grazing angles. Remix Plus.";
+    ["tooltip"] = std::string("The colour the albedo turns to at grazing angles.") + pearl_only;
   add("inputs:pearlescent_weight", "Pearlescent Weight", "Clear Coat", "float", 0.f, 0, 1)
-    ["tooltip"] = "How far the albedo turns to the pearlescent colour at grazing angles. 0 turns it off. Remix Plus.";
+    ["tooltip"] = std::string("How far the albedo turns to the pearlescent colour at grazing angles. 0 turns it off.") + pearl_only;
   add("inputs:pearlescent_exponent", "Pearlescent Falloff", "Clear Coat", "float", 3.f, 0.1, 32)
-    ["tooltip"] = "Higher keeps the tint nearer the silhouette. Remix Plus.";
+    ["tooltip"] = std::string("Higher keeps the tint nearer the silhouette.") + pearl_only;
   // Metalness from a specular map (Remix Plus spec/gloss): with a smoothness-in-green roughness map, whose red holds the specular level.
   add("inputs:specular_metal_strength", "Metal From Specular", "Specular Map", "float", 0.f, 0, 1)
     ["tooltip"] = "Derive metalness from the specular level in the roughness map's red channel (needs Smoothness in green). 0 turns it off. Remix Plus.";
