@@ -453,9 +453,15 @@ void set_value(const UsdStageRefPtr& stage, const SdfLayerHandle& layer, const C
     }
     if (!value.is_string() || !SdfPath::IsValidPathString(value.get<std::string>()))
       throw std::runtime_error(port.ui_name + " takes a prim path");
-    const SdfPath target(value.get<std::string>());
+    SdfPath target(value.get<std::string>());
     const auto anchor = replacement_root(graph_path);
     if (anchor.empty()) throw std::runtime_error("This graph is not in a mesh or light replacement, so it cannot target prims");
+    // A prim chosen in the scene is often a capture instance's (under
+    // /RootNode/instances), which composes the replacement's own prim: target that.
+    if (!target.HasPrefix(SdfPath(anchor)))
+      if (auto chosen = stage->GetPrimAtPath(target))
+        for (const auto& spec : chosen.GetPrimStack())
+          if (spec->GetPath().HasPrefix(SdfPath(anchor))) { target = spec->GetPath(); break; }
     if (target != SdfPath(anchor) && !target.HasPrefix(SdfPath(anchor)))
       throw std::runtime_error(target.GetString() + " is outside " + SdfPath(anchor).GetName() + ": a graph can only target prims of its own replacement");
     if (!stage->GetPrimAtPath(target)) throw std::runtime_error(target.GetString() + " does not exist");
