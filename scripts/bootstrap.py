@@ -149,11 +149,14 @@ def remix(jobs):
     patch(source, "remix-usd-light-color.patch")
     shutil.copyfile(ROOT / "native/shared_frame.h", source / "src/linux/editor_shared_frame.h")
     sdk = DEPS / "remix-sdk"
-    run(["bash", source / "scripts-linux/build-dependencies.sh", sdk])
+    # The dependency script compiles the shaders, which include NRD through
+    # src/dxvk/external/nrd: link it first. It points at the NRD sources the
+    # script downloads, so it dangles until then.
     nrd = source / "src/dxvk/external/nrd"
-    if not nrd.exists():
+    if not nrd.exists() and not nrd.is_symlink():
         nrd.parent.mkdir(parents=True, exist_ok=True)
         nrd.symlink_to(sdk / "sources/nrd", target_is_directory=True)
+    run(["bash", source / "scripts-linux/build-dependencies.sh", sdk])
     build = WORK / "build/remix"
     args = ["meson", "setup"]
     if (build / "meson-private/coredata.dat").exists():
