@@ -46,9 +46,11 @@ FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download
 set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(json)
 find_package(assimp CONFIG REQUIRED)
-add_library(editor_document native/document.cpp native/game_link.cpp native/game_inheritance.cpp native/authoring.cpp native/usd_authoring.cpp native/scene.cpp native/skinning.cpp native/capture_categories.cpp native/ingestion.cpp native/channel.cpp native/logic_model.cpp)
+add_library(editor_document native/document.cpp native/game_link.cpp native/game_inheritance.cpp native/authoring.cpp native/usd_authoring.cpp native/scene.cpp native/skinning.cpp native/capture_categories.cpp native/ingestion.cpp native/channel.cpp native/logic_model.cpp native/logic.cpp)
 target_include_directories(editor_document PUBLIC native ${PXR_INCLUDE_DIRS})
 target_include_directories(editor_document PRIVATE "${REMIX_SOURCE_DIR}/public/include")
+# The Remix Logic component catalogue a checkout uses until the app names one (logic_catalogue {path}).
+target_compile_definitions(editor_document PRIVATE EDITOR_LOGIC_CATALOGUE="${CMAKE_SOURCE_DIR}/app/logic/catalogue")
 target_link_libraries(editor_document PUBLIC usdGeom usdShade usdLux usdSkel usdUtils nlohmann_json::nlohmann_json Threads::Threads)
 if(assimp_FOUND)
   target_link_libraries(editor_document PRIVATE assimp::assimp)

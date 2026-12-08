@@ -425,7 +425,8 @@ func _command(data: Dictionary) -> void:
 			library_selection = ""; selection = ""; last_scene = {}
 			viewport.set_mouse_capture(false); viewport.rendered_texture = null
 		state = result.document
-		_refresh(state.get("revision", -1) != previous_revision, result.get("scene_update") == "lights")
+		# "logic": only Remix Logic graphs changed; the viewport has nothing to redraw.
+		_refresh(state.get("revision", -1) != previous_revision and result.get("scene_update") != "logic", result.get("scene_update") == "lights")
 		if data.op == "set_authoring_property":
 			_note_outvoted_edit(data)
 		if capture_changed:

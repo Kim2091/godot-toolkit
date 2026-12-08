@@ -24,6 +24,8 @@ constexpr const char* global_root = "/RootNode/logic";
 
 // Every active OmniGraph prim of the stage, also under prims that are only
 // overrides (a mod opened on its own has no definitions of its mesh roots).
+// Graphs that only compose through a reference (under capture instances) are
+// left out: each is listed at the path it is authored at.
 std::vector<std::string> graph_paths(const pxr::UsdStageRefPtr& stage);
 Graph read_graph(const pxr::UsdPrim& graph);
 

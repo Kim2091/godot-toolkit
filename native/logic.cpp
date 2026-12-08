@@ -265,8 +265,14 @@ std::string replacement_root(const std::string& path) {
 
 std::vector<std::string> graph_paths(const UsdStageRefPtr& stage) {
   std::vector<std::string> paths;
-  for (auto prim : UsdPrimRange::Stage(stage, UsdPrimIsActive))
-    if (prim.GetTypeName() == graph_type) paths.push_back(prim.GetPath().GetString());
+  for (auto prim : UsdPrimRange::Stage(stage, UsdPrimIsActive)) {
+    if (prim.GetTypeName() != graph_type) continue;
+    // Capture instances reference their mesh root, so its graphs also compose
+    // under every instance: list each graph once, where it is authored.
+    const auto stack = prim.GetPrimStack();
+    if (std::any_of(stack.begin(), stack.end(), [&](const SdfPrimSpecHandle& spec) { return spec->GetPath() == prim.GetPath(); }))
+      paths.push_back(prim.GetPath().GetString());
+  }
   return paths;
 }
 
