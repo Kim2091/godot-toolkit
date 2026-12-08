@@ -339,13 +339,24 @@ Json fields_for(const UsdPrim& selected) {
   remix_plus(add("inputs:texture_scroll_angle", "Scroll Direction (degrees)", "Texture Transform", "float", 0.f, -65504, 65504), "texture_transform")
     ["tooltip"] = "0 scrolls along U, 90 along V. Remix Plus.";
   // Clear coat and pearlescent tint (Remix Plus, documentation/ClearCoatMaterial.md).
+  // What Remix Plus reads, checked on RemixProjGroup/dxvk-remix dev @ e79177d6: the
+  // viewport sends all five through remixapi_MaterialInfoOpaqueClearCoatEXT, which
+  // dev reads (rtx_remix_api.cpp:706). Dev's mod loader reads none of them from USD:
+  // the coat and tint are "layers ... that only the Remix API sets. They are not USD
+  // parameters" (rtx_material_data.h:372-373), and no clear_coat_* or pearlescent_*
+  // name is in its material tables. Remix Plus's energy-conserving BSDF line reads
+  // clear_coat_weight and clear_coat_roughness from USD as the OpenPBR coat
+  // (EnergyConservingBsdf.md, feat/20261207-bsdf-f82), not the pearlescent inputs.
+  // Update these notes when that line, or Q4 of the API reconcile, reaches dev.
+  constexpr const char* coat_in_game =
+    " Remix Plus. The viewport shows it. In game, Remix Plus reads it from a mod only with its energy-conserving BSDF"
+    " (the OpenPBR coat, not yet on its dev line); otherwise only a plugin's API call sets it.";
   remix_plus(add("inputs:clear_coat_weight", "Clear Coat Weight", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
-    ["tooltip"] = "A second, glossy layer over the material, like lacquer or varnish. 0 turns it off. Remix Plus.";
+    ["tooltip"] = std::string("A second, glossy layer over the material, like lacquer or varnish. 0 turns it off.") + coat_in_game;
   remix_plus(add("inputs:clear_coat_roughness", "Clear Coat Roughness", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
-    ["tooltip"] = "The coat's roughness. Lacquer is about 0.02 to 0.1. Remix Plus.";
-  // Remix Plus takes the pearlescent tint through its API only: it does not read
-  // pearlescent_* from a mod yet. Drop the "viewport only" note once it does.
-  constexpr const char* pearl_only = " Remix Plus, viewport only until the runtime reads it from a mod.";
+    ["tooltip"] = std::string("The coat's roughness. Lacquer is about 0.02 to 0.1.") + coat_in_game;
+  constexpr const char* pearl_only =
+    " Remix Plus. The viewport shows it. In game, Remix Plus does not read it from a mod yet; only a plugin's API call sets it.";
   remix_plus(add("inputs:pearlescent_color", "Pearlescent Color", "Clear Coat", "color3f", {0, 0, 0}, 0, 1, "color"), "clear_coat")
     ["tooltip"] = std::string("The colour the albedo turns to at grazing angles.") + pearl_only;
   remix_plus(add("inputs:pearlescent_weight", "Pearlescent Weight", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
