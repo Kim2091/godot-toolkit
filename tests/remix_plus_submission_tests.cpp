@@ -25,13 +25,28 @@ const Link* find(const remixapi_MaterialInfo& info, remixapi_StructType type) {
 bool same(const remixapi_Float3D& a, const remixapi_Float3D& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 bool same(const remixapi_Float2D& a, const remixapi_Float2D& b) { return a.x == b.x && a.y == b.y; }
 
+// The material structs the int line's headers lack: the headers' own where they
+// declare them (the dev line), else the worker's layouts, which then are all the
+// test can check against.
+#ifdef REMIX_PLUS_HEADER_MATERIAL_EXTS
+using TextureTransform = remixapi_MaterialInfoTextureTransformEXT;
+using ClearCoat = remixapi_MaterialInfoOpaqueClearCoatEXT;
+constexpr auto TEXTURE_TRANSFORM = REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT;
+constexpr auto CLEAR_COAT = REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT;
+#else
+using TextureTransform = remix_plus::TextureTransformExt;
+using ClearCoat = remix_plus::ClearCoatExt;
+constexpr auto TEXTURE_TRANSFORM = remix_plus::texture_transform_type;
+constexpr auto CLEAR_COAT = remix_plus::clear_coat_type;
+#endif
+
 // The worker's Remix Plus block as of a077ade, kept verbatim (but for the
 // names) to prove the refactor chains the same structs with the same values.
 struct Legacy {
   struct SpriteSheetExt { remixapi_StructType sType; void* pNext; remixapi_Bool emissionAnimatedOnly; } sprite_sheet{};
   remixapi_MaterialInfoOpaqueAlbedoTintEXT albedo_tint{};
-  remixapi_MaterialInfoTextureTransformEXT texture_transform{};
-  remixapi_MaterialInfoOpaqueClearCoatEXT clear_coat{};
+  TextureTransform texture_transform{};
+  ClearCoat clear_coat{};
   remixapi_MaterialInfoOpaqueSpecGlossEXT spec_gloss{};
   void submit(const Json& data, remixapi_MaterialInfo& info, bool openremix_, const std::function<bool(const char*)>& available) {
     auto finite = [](float v, float fallback, float low, float high) { return std::isfinite(v) ? std::clamp(v, low, high) : fallback; };
@@ -57,7 +72,7 @@ struct Legacy {
         texture_transform.textureRotation = finite(t->value("rotation", 0.f), 0, -65504, 65504);
         texture_transform.textureScrollRate = finite(t->value("scroll_rate", 0.f), 0, -65504, 65504);
         texture_transform.textureScrollAngle = finite(t->value("scroll_angle", 0.f), 0, -65504, 65504);
-        chain(texture_transform, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT);
+        chain(texture_transform, TEXTURE_TRANSFORM);
       }
       if (const auto c = plus.find("clear_coat"); c != plus.end() && available("remixapi_GetClearCoatMaterialVersion")) {
         clear_coat.clearCoatWeight = unit(c->value("weight", Json(0.f)), 0);
@@ -66,7 +81,7 @@ struct Legacy {
         clear_coat.pearlescentColor = {unit(pearl[0], 0), unit(pearl[1], 0), unit(pearl[2], 0)};
         clear_coat.pearlescentWeight = unit(c->value("pearlescent_weight", Json(0.f)), 0);
         clear_coat.pearlescentExponent = finite(c->value("pearlescent_exponent", 3.f), 3, .1f, 32);
-        chain(clear_coat, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT);
+        chain(clear_coat, CLEAR_COAT);
       }
       if (const auto g = plus.find("spec_gloss"); g != plus.end() && available("remixapi_GetSpecGlossMaterialVersion")) {
         spec_gloss.roughnessEncoding = uint32_t(std::clamp(g->value("roughness_encoding", 0), 0, 3));
@@ -95,16 +110,16 @@ void compare(const remixapi_MaterialInfo& a, const remixapi_MaterialInfo& b, con
     check(same(reinterpret_cast<const remixapi_MaterialInfoOpaqueAlbedoTintEXT*>(x)->albedoTint,
                reinterpret_cast<const remixapi_MaterialInfoOpaqueAlbedoTintEXT*>(y)->albedoTint), label + ": albedo tint");
   }
-  if (auto x = find(a, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT)) {
-    auto& p = *reinterpret_cast<const remixapi_MaterialInfoTextureTransformEXT*>(x);
-    auto& q = *reinterpret_cast<const remixapi_MaterialInfoTextureTransformEXT*>(find(b, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT));
+  if (auto x = find(a, TEXTURE_TRANSFORM)) {
+    auto& p = *reinterpret_cast<const TextureTransform*>(x);
+    auto& q = *reinterpret_cast<const TextureTransform*>(find(b, TEXTURE_TRANSFORM));
     check(p.textureScale_hasvalue == q.textureScale_hasvalue && same(p.textureScale_value, q.textureScale_value) &&
           same(p.textureOffset, q.textureOffset) && p.textureRotation == q.textureRotation &&
           p.textureScrollRate == q.textureScrollRate && p.textureScrollAngle == q.textureScrollAngle, label + ": texture transform");
   }
-  if (auto x = find(a, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT)) {
-    auto& p = *reinterpret_cast<const remixapi_MaterialInfoOpaqueClearCoatEXT*>(x);
-    auto& q = *reinterpret_cast<const remixapi_MaterialInfoOpaqueClearCoatEXT*>(find(b, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT));
+  if (auto x = find(a, CLEAR_COAT)) {
+    auto& p = *reinterpret_cast<const ClearCoat*>(x);
+    auto& q = *reinterpret_cast<const ClearCoat*>(find(b, CLEAR_COAT));
     check(p.clearCoatWeight == q.clearCoatWeight && p.clearCoatRoughness == q.clearCoatRoughness && same(p.pearlescentColor, q.pearlescentColor) &&
           p.pearlescentWeight == q.pearlescentWeight && p.pearlescentExponent == q.pearlescentExponent, label + ": clear coat");
   }
@@ -232,7 +247,7 @@ int main() {
       exports = {};
       answers = {};
       auto support = remix_plus::detect(nullptr, version);
-      check(support.revision(remix_plus::sprite_sheet_type) == 1 && support.revision(REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT) == 1 &&
+      check(support.revision(remix_plus::sprite_sheet_type) == 1 && support.revision(TEXTURE_TRANSFORM) == 1 &&
             support.structs.size() == 2, "No detection at all: only the structs that were always sent");
       check(support.json()["clear_coat"] == Json{{"revision", 0}, {"source", "none"}} &&
             support.json()["sprite_sheet"] == Json{{"revision", 1}, {"source", "unchecked"}}, "Support JSON");
@@ -252,7 +267,7 @@ int main() {
       check(support.json()["texture_transform"]["source"] == "unchecked", "A struct the query answers 0 for and that was always sent stays sent");
       exports = {};
       support = remix_plus::detect(query, version);
-      check(!support.reads(REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT), "Neither the query nor an export: not chained");
+      check(!support.reads(CLEAR_COAT), "Neither the query nor an export: not chained");
       answers[uint32_t(remix_plus::sprite_sheet_type)] = 3;
       check(remix_plus::detect(query, version).json()["sprite_sheet"] == Json{{"revision", 3}, {"source", "query"}}, "The query's revision is kept");
       query_fails = true;

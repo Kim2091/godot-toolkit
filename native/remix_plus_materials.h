@@ -7,6 +7,7 @@
 #include <remix/remix_c.h>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -21,11 +22,58 @@ using Json = nlohmann::json;
 // here so the worker builds against headers that predate it. A named export.
 using QueryStructSupportFn = remixapi_ErrorCode(REMIXAPI_CALL*)(uint32_t function, remixapi_StructType sType, uint32_t* out_revision);
 constexpr uint32_t function_create_material = 1;  // REMIXAPI_FUNCTION_CREATE_MATERIAL, a stable value
-// Remix Plus's remixapi_MaterialInfoSpriteSheetEXT, laid out here so the worker
-// builds against headers that predate it; a runtime that predates it ignores it
-// and animates every texture.
+// Remix Plus's own material structs, laid out here as its dev line's remix_c.h
+// declares them, so the worker builds against headers that lack them (the int
+// line's, and older ones). A runtime that predates a struct ignores it.
+// CMake defines REMIX_PLUS_HEADER_MATERIAL_EXTS when the headers declare them;
+// then the layouts below are checked against the headers'.
+// remixapi_MaterialInfoSpriteSheetEXT: without it the runtime animates every texture.
 constexpr auto sprite_sheet_type = remixapi_StructType(0x4E56000C);
 struct SpriteSheetExt { remixapi_StructType sType; void* pNext; remixapi_Bool emissionAnimatedOnly; };
+// remixapi_MaterialInfoTextureTransformEXT, for opaque and translucent materials.
+constexpr auto texture_transform_type = remixapi_StructType(0x4E560006);
+struct TextureTransformExt {
+  remixapi_StructType sType;
+  void* pNext;
+  float textureScrollRate;   // UV units per second
+  float textureScrollAngle;  // degrees
+  remixapi_Bool textureScale_hasvalue;
+  remixapi_Float2D textureScale_value;
+  remixapi_Float2D textureOffset;
+  float textureRotation;     // degrees
+};
+// remixapi_MaterialInfoOpaqueClearCoatEXT, opaque only; its version export is
+// remixapi_GetClearCoatMaterialVersion, looked up by name.
+constexpr auto clear_coat_type = remixapi_StructType(0x4E56000A);
+struct ClearCoatExt {
+  remixapi_StructType sType;
+  void* pNext;
+  float clearCoatWeight;
+  float clearCoatRoughness;
+  remixapi_Float3D pearlescentColor;
+  float pearlescentWeight;
+  float pearlescentExponent;
+};
+#ifdef REMIX_PLUS_HEADER_MATERIAL_EXTS
+#define REMIX_PLUS_SAME_FIELD(local, header, field) \
+  static_assert(offsetof(local, field) == offsetof(header, field) && sizeof(local::field) == sizeof(header::field), #header "::" #field)
+static_assert(sizeof(SpriteSheetExt) == sizeof(remixapi_MaterialInfoSpriteSheetEXT) && sprite_sheet_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_SPRITE_SHEET_EXT);
+REMIX_PLUS_SAME_FIELD(SpriteSheetExt, remixapi_MaterialInfoSpriteSheetEXT, emissionAnimatedOnly);
+static_assert(sizeof(TextureTransformExt) == sizeof(remixapi_MaterialInfoTextureTransformEXT) && texture_transform_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT);
+REMIX_PLUS_SAME_FIELD(TextureTransformExt, remixapi_MaterialInfoTextureTransformEXT, textureScrollRate);
+REMIX_PLUS_SAME_FIELD(TextureTransformExt, remixapi_MaterialInfoTextureTransformEXT, textureScrollAngle);
+REMIX_PLUS_SAME_FIELD(TextureTransformExt, remixapi_MaterialInfoTextureTransformEXT, textureScale_hasvalue);
+REMIX_PLUS_SAME_FIELD(TextureTransformExt, remixapi_MaterialInfoTextureTransformEXT, textureScale_value);
+REMIX_PLUS_SAME_FIELD(TextureTransformExt, remixapi_MaterialInfoTextureTransformEXT, textureOffset);
+REMIX_PLUS_SAME_FIELD(TextureTransformExt, remixapi_MaterialInfoTextureTransformEXT, textureRotation);
+static_assert(sizeof(ClearCoatExt) == sizeof(remixapi_MaterialInfoOpaqueClearCoatEXT) && clear_coat_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT);
+REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, clearCoatWeight);
+REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, clearCoatRoughness);
+REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, pearlescentColor);
+REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, pearlescentWeight);
+REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, pearlescentExponent);
+#undef REMIX_PLUS_SAME_FIELD
+#endif
 
 // How the worker learnt that the runtime reads a struct.
 enum class Source { none, query, version_export, unchecked };
@@ -52,8 +100,8 @@ inline const std::vector<KnownStruct>& material_structs() {
   static const std::vector<KnownStruct> structs{
     {"sprite_sheet", sprite_sheet_type, nullptr, true},
     {"albedo_tint", REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT, "remixapi_GetMaterialAlbedoTintVersion", false},
-    {"texture_transform", REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT, nullptr, true},
-    {"clear_coat", REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT, "remixapi_GetClearCoatMaterialVersion", false},
+    {"texture_transform", texture_transform_type, nullptr, true},
+    {"clear_coat", clear_coat_type, "remixapi_GetClearCoatMaterialVersion", false},
     {"spec_gloss", REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT, "remixapi_GetSpecGlossMaterialVersion", false}};
   return structs;
 }
@@ -110,8 +158,8 @@ inline Support detect(QueryStructSupportFn query, const std::function<uint32_t(c
 struct MaterialChain {
   SpriteSheetExt sprite_sheet{};
   remixapi_MaterialInfoOpaqueAlbedoTintEXT albedo_tint{};
-  remixapi_MaterialInfoTextureTransformEXT texture_transform{};
-  remixapi_MaterialInfoOpaqueClearCoatEXT clear_coat{};
+  TextureTransformExt texture_transform{};
+  ClearCoatExt clear_coat{};
   remixapi_MaterialInfoOpaqueSpecGlossEXT spec_gloss{};
   // The structs in the order link() chains them, each in front of the previous.
   std::vector<remixapi_StructType> order;
@@ -124,8 +172,8 @@ struct MaterialChain {
     for (const auto type : order) {
       if (type == sprite_sheet_type) chain(sprite_sheet);
       else if (type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT) chain(albedo_tint);
-      else if (type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT) chain(texture_transform);
-      else if (type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT) chain(clear_coat);
+      else if (type == texture_transform_type) chain(texture_transform);
+      else if (type == clear_coat_type) chain(clear_coat);
       else if (type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT) chain(spec_gloss);
     }
   }
@@ -153,7 +201,7 @@ inline void fill_material(const Json& material, const Support& support, Material
     out.albedo_tint.albedoTint = {finite((*tint)[0], 1, 0, 16), finite((*tint)[1], 1, 0, 16), finite((*tint)[2], 1, 0, 16)};
     add(out.albedo_tint, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT);
   }
-  if (const auto t = plus.find("texture_transform"); t != plus.end() && support.reads(REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT)) {
+  if (const auto t = plus.find("texture_transform"); t != plus.end() && support.reads(texture_transform_type)) {
     auto& x = out.texture_transform;
     const auto scale = t->value("scale", Json::array({1, 1})), offset = t->value("offset", Json::array({0, 0}));
     x.textureScale_hasvalue = true;
@@ -162,9 +210,9 @@ inline void fill_material(const Json& material, const Support& support, Material
     x.textureRotation = finite(t->value("rotation", 0.f), 0, -65504, 65504);
     x.textureScrollRate = finite(t->value("scroll_rate", 0.f), 0, -65504, 65504);
     x.textureScrollAngle = finite(t->value("scroll_angle", 0.f), 0, -65504, 65504);
-    add(x, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT);
+    add(x, texture_transform_type);
   }
-  if (const auto c = plus.find("clear_coat"); c != plus.end() && support.reads(REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT)) {
+  if (const auto c = plus.find("clear_coat"); c != plus.end() && support.reads(clear_coat_type)) {
     auto& x = out.clear_coat;
     x.clearCoatWeight = unit(c->value("weight", Json(0.f)), 0);
     x.clearCoatRoughness = unit(c->value("roughness", Json(0.f)), 0);
@@ -172,7 +220,7 @@ inline void fill_material(const Json& material, const Support& support, Material
     x.pearlescentColor = {unit(pearl[0], 0), unit(pearl[1], 0), unit(pearl[2], 0)};
     x.pearlescentWeight = unit(c->value("pearlescent_weight", Json(0.f)), 0);
     x.pearlescentExponent = finite(c->value("pearlescent_exponent", 3.f), 3, .1f, 32);
-    add(x, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT);
+    add(x, clear_coat_type);
   }
   if (const auto g = plus.find("spec_gloss"); g != plus.end() && support.reads(REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT)) {
     auto& x = out.spec_gloss;

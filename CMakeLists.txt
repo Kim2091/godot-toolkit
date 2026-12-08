@@ -89,8 +89,25 @@ remix_renderer_worker(remix-renderer "${REMIX_API_INCLUDE_DIR}" "${REMIX_PLUS_AP
 # so OpenRemix keeps the worker above; the editor picks remix-renderer-plus for
 # the Remix renderer when it exists.
 set(REMIX_PLUS_INCLUDE_DIR "" CACHE PATH "Remix Plus public/include: also builds the remix-renderer-plus worker")
+# Remix Plus's API headers include windows.h: the Plus worker and its tests are
+# Windows programs. On Linux, cross-build them with clang-cl (README, Remix Plus).
+if(REMIX_PLUS_INCLUDE_DIR AND NOT WIN32)
+  message(WARNING "REMIX_PLUS_INCLUDE_DIR is set, but Remix Plus's API is Windows-only: remix-renderer-plus and remix_plus_submission_tests are not built for ${CMAKE_SYSTEM_NAME}")
+  set(REMIX_PLUS_INCLUDE_DIR "")
+endif()
 if(REMIX_PLUS_INCLUDE_DIR)
   remix_renderer_worker(remix-renderer-plus "${REMIX_PLUS_INCLUDE_DIR}" ON)
+  # Remix Plus's dev line declares its own material structs (texture transform,
+  # clear coat, sprite sheet); its int line does not yet. The worker has local
+  # layouts of them and, when the headers declare them, checks the two agree.
+  file(STRINGS "${REMIX_PLUS_INCLUDE_DIR}/remix/remix_c.h" REMIX_PLUS_MATERIAL_EXTS
+    REGEX "} remixapi_MaterialInfo(TextureTransform|OpaqueClearCoat|SpriteSheet)EXT;")
+  list(LENGTH REMIX_PLUS_MATERIAL_EXTS REMIX_PLUS_MATERIAL_EXTS_COUNT)
+  if(REMIX_PLUS_MATERIAL_EXTS_COUNT EQUAL 3)
+    target_compile_definitions(remix-renderer-plus PRIVATE REMIX_PLUS_HEADER_MATERIAL_EXTS=1)
+  else()
+    message(STATUS "Remix Plus headers without the texture transform, clear coat and sprite sheet structs: using the worker's own layouts")
+  endif()
 endif()
 if(REMIX_EDITOR_GODOT)
   set(GODOTCPP_DISABLE_EXCEPTIONS OFF CACHE BOOL "USD document errors are caught at the extension boundary" FORCE)
@@ -206,6 +223,9 @@ if(REMIX_EDITOR_TESTS)
     add_executable(remix_plus_submission_tests tests/remix_plus_submission_tests.cpp)
     target_include_directories(remix_plus_submission_tests PRIVATE native "${REMIX_PLUS_INCLUDE_DIR}")
     target_compile_definitions(remix_plus_submission_tests PRIVATE REMIX_PLUS_API=1)
+    if(REMIX_PLUS_MATERIAL_EXTS_COUNT EQUAL 3)
+      target_compile_definitions(remix_plus_submission_tests PRIVATE REMIX_PLUS_HEADER_MATERIAL_EXTS=1)
+    endif()
     target_link_libraries(remix_plus_submission_tests PRIVATE nlohmann_json::nlohmann_json)
     add_test(NAME remix_plus_submission COMMAND remix_plus_submission_tests)
   endif()

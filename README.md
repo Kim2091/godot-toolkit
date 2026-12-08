@@ -14,6 +14,30 @@ are logged and skipped instead of stopping the render settings. The inspector di
 not show, and says which fields (such as the Remix Flags) show in game only; they stay editable, since a mod is
 authored for the game's runtime.
 
+The worker builds against the headers of either Remix Plus line. Its texture transform, clear coat and sprite sheet
+structs (and the clear coat's version export, looked up by name) are laid out in `native/remix_plus_materials.h`, so
+headers that lack them (the int line's, for now) still build; when the headers declare them, CMake defines
+`REMIX_PLUS_HEADER_MATERIAL_EXTS` and the layouts are checked against the headers' at compile time.
+
+Remix Plus's API headers include `windows.h`, so `remix-renderer-plus` and `remix_plus_submission_tests` are Windows
+programs: on other systems CMake warns and skips them. On Linux they cross-build with clang-cl and an
+[xwin](https://github.com/Jake-Shadle/xwin) Windows SDK, as the runtime's own Linux builds do (its
+`scripts-common/xwin/clang-cl` wrapper sets the SDK paths from `DXVK_XWIN_ROOT`), and the tests run under Wine:
+
+```sh
+CL=<dxvk-remix>/scripts-common/xwin/clang-cl
+$CL /std:c++17 /EHsc /O2 /MD /clang:-fuse-ld=lld /DREMIX_PLUS_API=1 /DNOMINMAX \
+  /Inative /Ibuild/generated /Ibuild/_deps/json-src/single_include /I<dxvk-remix>/public/include \
+  native/renderer_main.cpp native/channel.cpp /Feremix-renderer-plus.exe user32.lib
+$CL /std:c++17 /EHsc /O2 /MD /clang:-fuse-ld=lld /DREMIX_PLUS_API=1 /DNOMINMAX \
+  /Inative /Ibuild/_deps/json-src/single_include /I<dxvk-remix>/public/include \
+  tests/remix_plus_submission_tests.cpp /Feremix_plus_submission_tests.exe
+wine remix_plus_submission_tests.exe
+```
+
+Add `/DREMIX_PLUS_HEADER_MATERIAL_EXTS=1` with headers that declare the three structs. The Linux editor cannot use
+such a worker: its frames reach Godot as Vulkan opaque file descriptors over a Unix socket (SCM_RIGHTS), which a Windows worker under Wine cannot send.
+
 ## Remix Logic
 
 Remix Logic graphs (OmniGraph prims under a mesh or light replacement) are edited in the Logic tab beside the
