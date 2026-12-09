@@ -11,6 +11,7 @@ const RenderSettings = preload("res://scripts/render_settings.gd")
 const RenderSettingsDialog = preload("res://scripts/render_settings_dialog.gd")
 const GameLink = preload("res://scripts/game_link.gd")
 const GameLinkDialog = preload("res://scripts/game_link_dialog.gd")
+const LogicEditor = preload("res://scripts/logic_editor.gd")
 const MODEL_EXTENSIONS := ["usd", "usda", "usdc", "gltf", "glb", "fbx", "obj"]
 const IMAGE_EXTENSIONS := ["png", "jpg", "jpeg", "tga", "exr", "hdr", "dds"]
 var game_link := GameLink.new()
@@ -49,6 +50,8 @@ var status: Label
 var project_label: Label
 var output: RichTextLabel
 var viewport: Control
+var logic_editor: Control
+var center_tabs: TabContainer
 var renderer: Node
 var pending_capture := ""
 var refreshing := false
@@ -249,9 +252,21 @@ func _build_ui() -> void:
 	var center_right := HSplitContainer.new()
 	center_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	workspace.add_child(center_right)
+	# The viewport and the Remix Logic graph editor share the centre, as tabs.
+	center_tabs = TabContainer.new()
+	center_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_right.add_child(center_tabs)
 	var center_panel := VBoxContainer.new()
+	center_panel.name = "Viewport"
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center_right.add_child(center_panel)
+	center_tabs.add_child(center_panel)
+	logic_editor = LogicEditor.new()
+	logic_editor.name = "Logic"
+	logic_editor.request = _request
+	logic_editor.command = _logic_command
+	logic_editor.selection_provider = func(): return selection
+	logic_editor.message.connect(_log)
+	center_tabs.add_child(logic_editor)
 	var view_tools := HFlowContainer.new()
 	center_panel.add_child(view_tools)
 	_label("Viewport", view_tools).size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -386,6 +401,18 @@ func _note_outvoted_edit(data: Dictionary) -> void:
 				field.label, String(_selected_layer().get("name", "the authoring layer")), field.stronger_layer, field.stronger_layer])
 			return
 
+# An edit from the logic editor: it needs the op's result (a new node's name, a
+# clipboard); the document change is applied as for other edits.
+func _logic_command(data: Dictionary) -> Dictionary:
+	var previous_revision: int = state.get("revision", -1)
+	var result := _request(data)
+	if result.has("document"):
+		state = result.document
+		_refresh(state.get("revision", -1) != previous_revision and result.get("scene_update") not in ["logic", "none"], result.get("scene_update") == "lights")
+		if state.get("revision", -1) != previous_revision:
+			game_link.changed()
+	return result
+
 func _command(data: Dictionary) -> void:
 	viewport.cancel_parent_pick()
 	if data.op == "open" and not FileAccess.file_exists(data.path):
@@ -425,7 +452,8 @@ func _command(data: Dictionary) -> void:
 			library_selection = ""; selection = ""; last_scene = {}
 			viewport.set_mouse_capture(false); viewport.rendered_texture = null
 		state = result.document
-		_refresh(state.get("revision", -1) != previous_revision, result.get("scene_update") == "lights")
+		# "logic": only Remix Logic graphs changed; the viewport has nothing to redraw.
+		_refresh(state.get("revision", -1) != previous_revision and result.get("scene_update") != "logic", result.get("scene_update") == "lights")
 		if data.op == "set_authoring_property":
 			_note_outvoted_edit(data)
 		if capture_changed:
@@ -467,6 +495,7 @@ func _refresh(scene_changed := true, lights_only := false) -> void:
 		selection = ""; library_selection = ""
 	_refresh_layers()
 	refreshing = false
+	logic_editor.document_changed(state)
 	_refresh_assets()
 	if library_selection.is_empty():
 		_select(selection)
@@ -1016,6 +1045,7 @@ func _select_renderer(index: int) -> void:
 	if is_instance_valid(render_settings_dialog): render_settings_dialog.hide()
 	renderer.stop_worker()
 	viewport.rendered_texture = null
+	inspector.set_runtime(render_settings.renderer, {})
 	_sync_renderer()
 
 func _start_renderer() -> void:
@@ -1057,6 +1087,7 @@ func _launch_renderer(library: String) -> void:
 			worker = plus
 	renderer.start_worker(worker, library, render_settings.values, render_settings.renderer)
 	if is_instance_valid(render_settings_dialog): render_settings_dialog.set_capabilities({})
+	inspector.set_runtime(render_settings.renderer, {})
 
 func _show_render_settings() -> void:
 	viewport.set_mouse_capture(false)
@@ -1098,6 +1129,8 @@ func _renderer_response(response: Dictionary) -> void:
 		render_settings_dialog.set_effective_settings(renderer.effective_settings)
 	if response.get("ok", false) and response.get("request_op") == "start":
 		if is_instance_valid(render_settings_dialog): render_settings_dialog.set_capabilities(renderer.capabilities)
+		# Dims the inspector's fields that this runtime does not show.
+		inspector.set_runtime(render_settings.renderer, renderer.capabilities)
 		if last_scene.is_empty():
 			renderer.stop_worker()
 			return

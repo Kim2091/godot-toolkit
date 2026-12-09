@@ -1,0 +1,241 @@
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_layer_type = "replacement"
+    }
+    upAxis = "Y"
+)
+
+# One graph per rule of RTX Remix's graph parser (rtx_graph_usd_parser.cpp,
+# rtx_mod_usd.cpp processReplacementRecursive). rules.json lists the problems
+# each graph must report; tests/logic_tests.cpp reads both through USD.
+def Xform "RootNode"
+{
+    def Scope "meshes"
+    {
+        def Xform "mesh_00000000000000AA"
+        {
+            def Mesh "mesh"
+            {
+            }
+
+            def SphereLight "light"
+            {
+            }
+
+            def OmniGraph "Clean"
+            {
+                def OmniGraphNode "camera" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    token node:type = "lightspeed.trex.logic.Camera"
+                    int node:typeVersion = 1
+                    custom float3 outputs:position
+                }
+
+                def OmniGraphNode "proximity" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom token inputs:easingType = "Linear"
+                    custom rel inputs:target = </RootNode/meshes/mesh_00000000000000AA/mesh>
+                    custom float3 inputs:worldPosition
+                    prepend float3 inputs:worldPosition.connect = </RootNode/meshes/mesh_00000000000000AA/Clean/camera.outputs:position>
+                    token node:type = "lightspeed.trex.logic.MeshProximity"
+                    int node:typeVersion = 1
+                }
+            }
+
+            def OmniGraph "Cycle"
+            {
+                def OmniGraphNode "a" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:a
+                    prepend float inputs:a.connect = </RootNode/meshes/mesh_00000000000000AA/Cycle/b.outputs:sum>
+                    custom float inputs:b = 1
+                    token node:type = "lightspeed.trex.logic.Add"
+                    int node:typeVersion = 1
+                    custom float outputs:sum
+                }
+
+                def OmniGraphNode "b" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:a
+                    prepend float inputs:a.connect = </RootNode/meshes/mesh_00000000000000AA/Cycle/a.outputs:sum>
+                    custom float inputs:b = 1
+                    token node:type = "lightspeed.trex.logic.Add"
+                    int node:typeVersion = 1
+                    custom float outputs:sum
+                }
+            }
+
+            def OmniGraph "Mismatch"
+            {
+                def OmniGraphNode "toggle" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    token node:type = "lightspeed.trex.logic.Toggle"
+                    int node:typeVersion = 1
+                    custom bool outputs:isOn
+                }
+
+                def OmniGraphNode "between" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:value
+                    prepend float inputs:value.connect = </RootNode/meshes/mesh_00000000000000AA/Mismatch/toggle.outputs:isOn>
+                    token node:type = "lightspeed.trex.logic.Between"
+                    int node:typeVersion = 1
+                }
+            }
+
+            def OmniGraph "BoolToken"
+            {
+                def OmniGraphNode "add" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom token inputs:a = "true"
+                    custom token inputs:b = "1"
+                    token node:type = "lightspeed.trex.logic.Add"
+                    int node:typeVersion = 1
+                }
+            }
+
+            def OmniGraph "Types"
+            {
+                def OmniGraphNode "untyped" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "unknown" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    token node:type = "lightspeed.trex.logic.Wobble"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "unversioned" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    token node:type = "lightspeed.trex.logic.Camera"
+                }
+            }
+
+            def OmniGraph "Dangling"
+            {
+                def OmniGraphNode "floor" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom float inputs:input = 2
+                    prepend float inputs:input.connect = </RootNode/meshes/mesh_00000000000000AA/Dangling/nothing.outputs:value>
+                    token node:type = "lightspeed.trex.logic.Floor"
+                    int node:typeVersion = 1
+                }
+            }
+
+            def OmniGraph "Targets"
+            {
+                def OmniGraphNode "outside" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom rel inputs:target = </RootNode/meshes/mesh_00000000000000BB/mesh>
+                    token node:type = "lightspeed.trex.logic.ReadTransform"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "missing" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom rel inputs:target = </RootNode/meshes/mesh_00000000000000AA/ghost>
+                    token node:type = "lightspeed.trex.logic.ReadTransform"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "light" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom rel inputs:target = </RootNode/meshes/mesh_00000000000000AA/light>
+                    token node:type = "lightspeed.trex.logic.MeshProximity"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "empty" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom rel inputs:target
+                    token node:type = "lightspeed.trex.logic.ReadTransform"
+                    int node:typeVersion = 1
+                }
+            }
+
+            def OmniGraph "Values"
+            {
+                def OmniGraphNode "proximity" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom token inputs:easingType = "Wobbly"
+                    custom double inputs:inactiveDistance = 3
+                    custom rel inputs:target = </RootNode/meshes/mesh_00000000000000AA/mesh>
+                    token node:type = "lightspeed.trex.logic.MeshProximity"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "hash" (
+                    prepend apiSchemas = ["NodeGraphNodeAPI"]
+                )
+                {
+                    custom token inputs:value = "123"
+                    token node:type = "lightspeed.trex.logic.ConstHash"
+                    int node:typeVersion = 1
+                }
+            }
+
+            def PointInstancer "instancer"
+            {
+                def OmniGraph "Instanced"
+                {
+                }
+            }
+        }
+
+        def Xform "mesh_00000000000000BB"
+        {
+            def Mesh "mesh"
+            {
+            }
+        }
+    }
+
+    def Scope "StudioAssets"
+    {
+        def OmniGraph "Loose"
+        {
+        }
+    }
+
+    def Scope "logic"
+    {
+        def OmniGraph "Global"
+        {
+        }
+    }
+}

@@ -87,11 +87,13 @@ void import_node(const aiScene* scene, const aiNode* node, const UsdStageRefPtr&
     if (source->HasBones()) throw std::runtime_error("Skinned meshes are outside the static ingestion workflow");
     auto mesh = UsdGeomMesh::Define(stage, path.AppendChild(TfToken("mesh_" + std::to_string(i))));
     VtVec3fArray points, normals;
-    VtVec2fArray uv;
+    // uv1: the model's second texture coordinate set, for Remix Plus's detail layers.
+    VtVec2fArray uv, uv1;
     for (unsigned v = 0; v < source->mNumVertices; ++v) {
       const auto p = source->mVertices[v]; points.push_back(GfVec3f(p.x, p.y, p.z));
       if (source->HasNormals()) { const auto n = source->mNormals[v]; normals.push_back(GfVec3f(n.x, n.y, n.z)); }
       if (source->HasTextureCoords(0)) { const auto t = source->mTextureCoords[0][v]; uv.push_back(GfVec2f(t.x, t.y)); }
+      if (source->HasTextureCoords(0) && source->HasTextureCoords(1)) { const auto t = source->mTextureCoords[1][v]; uv1.push_back(GfVec2f(t.x, t.y)); }
     }
     VtIntArray counts, indices;
     for (unsigned f = 0; f < source->mNumFaces; ++f) {
@@ -108,6 +110,7 @@ void import_node(const aiScene* scene, const aiNode* node, const UsdStageRefPtr&
     if (source->mMaterialIndex < scene->mNumMaterials) scene->mMaterials[source->mMaterialIndex]->Get(AI_MATKEY_TWOSIDED, double_sided);
     mesh.CreateDoubleSidedAttr().Set(double_sided != 0);
     if (!uv.empty()) UsdGeomPrimvarsAPI(mesh).CreatePrimvar(TfToken("st"), SdfValueTypeNames->TexCoord2fArray, UsdGeomTokens->vertex).Set(uv);
+    if (!uv1.empty()) UsdGeomPrimvarsAPI(mesh).CreatePrimvar(TfToken("st1"), SdfValueTypeNames->TexCoord2fArray, UsdGeomTokens->vertex).Set(uv1);
     if (source->mMaterialIndex < materials.size()) UsdShadeMaterialBindingAPI::Apply(mesh.GetPrim()).Bind(materials[source->mMaterialIndex]);
   }
   for (unsigned i = 0; i < node->mNumChildren; ++i) import_node(scene, node->mChildren[i], stage, path, materials, counter);

@@ -16,6 +16,14 @@ var library_image: TextureRect
 var parent_button: Button
 var detach_button: Button
 var revert_mesh_button: Button
+# The viewport's renderer ("remix" or "openremix"; empty when none is chosen) and
+# what its runtime reported at start (capabilities; empty until it has started).
+# Fields the active renderer does not show are dimmed, and stay editable: a mod
+# is authored for the game's runtime, which need not be the viewport's.
+var active_renderer := ""
+var runtime_capabilities: Dictionary = {}
+var shown_fields: Array = []
+var shown_values: Dictionary = {}
 
 func _label(text: String, parent: Node) -> Label:
 	var label := Label.new(); label.text = text
@@ -26,6 +34,7 @@ func _label(text: String, parent: Node) -> Label:
 func _clear() -> void:
 	updating = true
 	controls.clear(); values.clear(); pending_spins.clear()
+	shown_fields = []; shown_values = {}
 	library_image = null
 	parent_button = null
 	detach_button = null
@@ -152,13 +161,64 @@ func show_selection(details: Dictionary) -> void:
 	var field_values := {}
 	for field in fields:
 		field_values[field.path + "|" + field.property] = field.value
+	shown_fields = fields; shown_values = field_values
 	for field in fields:
 		_update_field(field, field_values)
 	updating = false
 
+# Called when the viewport's renderer changes or reports its capabilities.
+func set_runtime(renderer_name: String, capabilities: Dictionary) -> void:
+	active_renderer = renderer_name
+	runtime_capabilities = capabilities.duplicate(true)
+	updating = true
+	for field in shown_fields:
+		_update_field(field, shown_values)
+	updating = false
+
+# Why the active renderer does not show a field, or "" when it does or it cannot
+# tell yet. A field's "runtimes" lists those that show it (absent: all); OpenRemix's
+# own fields say "openremix": true. A Remix Plus field may name the struct that
+# carries it ("requires"), which the runtime reports in capabilities.remix_plus.
+# A field the game takes only from a plugin's Remix API call, never from a mod
+# ("api_only"), is noted whatever the renderer: a packaged mod with it does nothing.
+func runtime_note(field: Dictionary) -> String:
+	var note := _renderer_note(field)
+	if field.get("api_only", false):
+		var api := "API only: the game does not read it from a mod yet; only a plugin's Remix API call sets it."
+		return api if note.is_empty() else api + " " + note
+	return note
+
+func _renderer_note(field: Dictionary) -> String:
+	if active_renderer.is_empty():
+		return ""
+	var runtimes: Array = field.get("runtimes", ["openremix"] if field.get("openremix", false) else [])
+	var known := not runtime_capabilities.is_empty()
+	var plus: Dictionary = runtime_capabilities.get("remix_plus", {})
+	var active := active_renderer
+	if active == "remix" and known and not plus.is_empty():
+		active = "remix_plus"
+	# Before the Remix runtime starts, Remix and Remix Plus cannot be told apart.
+	var shown := runtimes.is_empty() or active in runtimes or (active == "remix" and not known and "remix_plus" in runtimes)
+	if not shown:
+		return "Not shown by the active renderer."
+	if active == "remix_plus" and field.has("requires") and int(plus.get("structs", {}).get(field.requires, {}).get("revision", 0)) < 1:
+		return "Not shown by the active renderer: this Remix Plus runtime does not read it."
+	if not field.get("previewed", true):
+		return "Shown in game, not in the viewport."
+	return ""
+
 func set_parent_picking(active: bool) -> void:
 	if is_instance_valid(parent_button):
 		parent_button.text = "Cancel parent picking" if active else "Pick parent in viewport"
+
+# Whether a field that enables or disables others is on: a checked box, a
+# non-zero number (a layer's strength) or a chosen file (a gobo's texture).
+static func _is_set(value: Variant) -> bool:
+	if value is String:
+		return not value.is_empty()
+	if value is bool or value is int or value is float:
+		return bool(value)
+	return value != null
 
 # One line per property: its label beside its value, keeping the panel short.
 func _inline_row(text: String, parent: Node, tooltip := "") -> HBoxContainer:
@@ -305,8 +365,12 @@ func _update_field(field: Dictionary, field_values: Dictionary) -> void:
 	else:
 		label.add_theme_color_override("font_color", Color("e8a45c"))
 		label.tooltip_text = "%s is set in %s, a stronger layer than the authoring layer, so edits here don't show. Select %s to edit it, or reset it there." % [field.label, stronger, stronger]
-	var enabled: bool = field.get("editable", true) and (not field.has("enabled_by") or bool(field_values.get(field.path + "|" + field.enabled_by, false)))
-	enabled = enabled and (not field.has("disabled_by") or not bool(field_values.get(field.path + "|" + field.disabled_by, false)))
+	var note := runtime_note(field)
+	label.modulate.a = 1.0 if note.is_empty() else 0.5
+	if not note.is_empty():
+		label.tooltip_text += "\n" + note
+	var enabled: bool = field.get("editable", true) and (not field.has("enabled_by") or _is_set(field_values.get(field.path + "|" + field.enabled_by, false)))
+	enabled = enabled and (not field.has("disabled_by") or not _is_set(field_values.get(field.path + "|" + field.disabled_by, false)))
 	if controls[id].has("fields"):
 		for i in range(controls[id].fields.size()):
 			var spin: SpinBox = controls[id].fields[i]

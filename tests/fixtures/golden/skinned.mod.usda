@@ -1,0 +1,31 @@
+### assets/0_mod.usda
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Unknown Game"
+        string lightspeed_layer_type = "replacement"
+    }
+    endTimeCode = 100
+    metersPerUnit = 0.01
+    startTimeCode = 0
+    timeCodesPerSecond = 24
+    upAxis = "Z"
+)
+
+### mod.usda
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Unknown Game"
+        string lightspeed_layer_type = "replacement"
+    }
+    endTimeCode = 100
+    metersPerUnit = 0.01
+    startTimeCode = 0
+    subLayers = [
+        @assets/0_mod.usda@
+    ]
+    timeCodesPerSecond = 24
+    upAxis = "Z"
+)
+

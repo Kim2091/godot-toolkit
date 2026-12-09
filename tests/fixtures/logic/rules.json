@@ -1,0 +1,16 @@
+{
+  "about": "The problems tests/logic_tests.cpp expects for each graph of rules.usda: [code, node] pairs, node empty for the graph. A graph listed with no pairs must report no errors or warnings.",
+  "graphs": {
+    "/RootNode/meshes/mesh_00000000000000AA/Clean": [],
+    "/RootNode/meshes/mesh_00000000000000AA/Cycle": [["cycle", "a"], ["cycle", "b"]],
+    "/RootNode/meshes/mesh_00000000000000AA/Mismatch": [["type_mismatch", "between"]],
+    "/RootNode/meshes/mesh_00000000000000AA/BoolToken": [["bool_token", "add"]],
+    "/RootNode/meshes/mesh_00000000000000AA/Types": [["no_type", "untyped"], ["unknown_type", "unknown"], ["no_version", "unversioned"]],
+    "/RootNode/meshes/mesh_00000000000000AA/Dangling": [["dangling_connection", "floor"]],
+    "/RootNode/meshes/mesh_00000000000000AA/Targets": [["prim_outside", "outside"], ["prim_missing", "missing"], ["prim_type", "light"], ["no_target", "empty"]],
+    "/RootNode/meshes/mesh_00000000000000AA/Values": [["value_type", "proximity"], ["bad_enum", "proximity"], ["bad_hash", "hash"]],
+    "/RootNode/meshes/mesh_00000000000000AA/instancer/Instanced": [["point_instancer", ""]],
+    "/RootNode/StudioAssets/Loose": [["not_attached", ""]],
+    "/RootNode/logic/Global": [["global_graph", ""]]
+  }
+}

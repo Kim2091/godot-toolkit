@@ -149,11 +149,14 @@ def remix(jobs):
     patch(source, "remix-usd-light-color.patch")
     shutil.copyfile(ROOT / "native/shared_frame.h", source / "src/linux/editor_shared_frame.h")
     sdk = DEPS / "remix-sdk"
-    run(["bash", source / "scripts-linux/build-dependencies.sh", sdk])
+    # The dependency script compiles the shaders, which include NRD through
+    # src/dxvk/external/nrd: link it first. It points at the NRD sources the
+    # script downloads, so it dangles until then.
     nrd = source / "src/dxvk/external/nrd"
-    if not nrd.exists():
+    if not nrd.exists() and not nrd.is_symlink():
         nrd.parent.mkdir(parents=True, exist_ok=True)
         nrd.symlink_to(sdk / "sources/nrd", target_is_directory=True)
+    run(["bash", source / "scripts-linux/build-dependencies.sh", sdk])
     build = WORK / "build/remix"
     args = ["meson", "setup"]
     if (build / "meson-private/coredata.dat").exists():
@@ -214,7 +217,7 @@ def register_openremix(library, source):
 
 
 def remix_plus(source):
-    # Remix Plus (github.com/Kim2091/dxvk-remix) as the Remix renderer: the editor
+    # Remix Plus (github.com/RemixProjGroup/dxvk-remix) as the Remix renderer: the editor
     # gets its own worker built against Remix Plus's API headers (CMake
     # REMIX_PLUS_INCLUDE_DIR, see editor) and loads the runtime's d3d9.dll in place.
     library = source / "_output/d3d9.dll"
@@ -313,6 +316,10 @@ def main():
     if args.target in ["all", "openremix"]: openremix(args.jobs, args.openremix_source, args.openremix_library)
     if args.target in ["all", "test"]:
         run(["ctest", "--test-dir", ROOT / "build", "--output-on-failure"])
+        # A fresh checkout has no .godot folder: Godot loads the editor's
+        # GDExtension only once an import has listed it there.
+        if not (ROOT / "app/.godot/extension_list.cfg").exists():
+            run([godot_binary(), "--headless", "--path", ROOT / "app", "--import"])
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/large_scene_test.gd"])
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/ingestion_smoke.gd"])
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/drop_ingestion_test.gd"])
@@ -331,6 +338,7 @@ def main():
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/render_settings_test.gd"])
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/game_link_test.gd"])
         run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/parent_picker_test.gd"])
+        run([godot_binary(), "--headless", "--path", ROOT / "app", "--script", "res://tests/logic_editor_test.gd"])
     if args.target == "gpu-test":
         stage_remix_features()
         run([godot_binary(), "--path", ROOT / "app", "--script", "res://tests/capture_categories_smoke.gd"])

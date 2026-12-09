@@ -63,9 +63,7 @@ func run() -> void:
 	app.renderer.response_received.connect(func(response: Dictionary):
 		if not response.get("ok", false): check(false, str(response))
 		if response.get("request_op") == "start":
-			# Fixed exposure and an identity tone curve keep red/blue mixture
-			# checks independent of automatic exposure and hue remapping.
-			app.renderer.send({"op": "settings", "settings": {"rtx.autoExposure.enabled": "False", "rtx.tonemap.tonemapOperator": "0"}}))
+			app.renderer.send(smoke_settings(response)))
 	app._command({"op": "create", "capture": directory.path_join("capture.usda"), "path": directory.path_join("project.usda")})
 	app.viewport.center = Vector3(0, 0, 0); app.viewport.yaw = 0; app.viewport.pitch = 0; app.viewport.distance = 7
 	app.viewport._sync_view()
@@ -132,3 +130,16 @@ func run() -> void:
 	image = snapshot("vertex-opacity")
 	check(sample(image, 0.46).b > sample(image, 0.46).r + 0.3, "Zero vertex alpha must hide even fully opaque texture texels")
 	await finish()
+
+# Fixed exposure and an identity tone curve keep the colour checks independent
+# of automatic exposure and hue remapping. rtx.tonemap.tonemapOperator exists
+# only in the stock (gmod) runtime: the strict settings op would fail on Remix
+# Plus, so the Plus worker (whose start result has capabilities.remix_plus) gets
+# it through the optional op, which leaves an unknown option unset.
+func smoke_settings(start: Dictionary) -> Dictionary:
+	var request := {"op": "settings", "settings": {"rtx.autoExposure.enabled": "False"}}
+	if start.get("result", {}).get("capabilities", {}).has("remix_plus"):
+		request["optional"] = {"rtx.tonemap.tonemapOperator": "0"}
+	else:
+		request.settings["rtx.tonemap.tonemapOperator"] = "0"
+	return request

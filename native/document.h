@@ -8,6 +8,7 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 #include <pxr/usd/usd/stage.h>
+#include "logic_model.h"
 
 namespace editor {
 using Json = nlohmann::json;
@@ -19,6 +20,7 @@ struct Edit {
   std::string before;
   std::string after;
   bool lights_only = false;
+  bool logic_only = false;  // a Remix Logic edit: nothing the viewport draws changes
 };
 
 class Document {
@@ -31,7 +33,7 @@ public:
   void create(const fs::path& capture, const fs::path& project);
   void save();
   void package(const fs::path& directory);
-  void edit(const std::string& label, const std::function<void()>& operation, bool lights_only = false);
+  void edit(const std::string& label, const std::function<void()>& operation, bool lights_only = false, bool logic_only = false);
   void undo();
   void redo();
   Json ingest(const Json& request);
@@ -57,7 +59,7 @@ private:
   void keep_edit_target();
   std::string attach_at_origin(const std::string& path, const std::string& parent, bool keep_translation);
   void retain_layers();
-  void edit_layer(const std::string& label, const pxr::SdfLayerHandle& layer, const std::function<void()>& operation, bool lights_only = false);
+  void edit_layer(const std::string& label, const pxr::SdfLayerHandle& layer, const std::function<void()>& operation, bool lights_only = false, bool logic_only = false);
   bool is_light_edit(const Json& request) const;
   void set_property(const Json& request);
   void set_authoring_property(const Json& request, bool reset = false);
@@ -78,6 +80,15 @@ private:
   Json light_defaults(const std::string& type) const;
   void replace_material(const Json& request);
   void mutate(const Json& request, Json& result);
+  // Remix Logic (native/logic.h). The catalogue loads on first use, from the
+  // logic_catalogue op's path, else EDITOR_LOGIC_CATALOGUE (a folder of .ogn
+  // files or a catalogue JSON file).
+  const logic::Catalogue& logic_catalogue();
+  Json logic_query(const Json& request);
+  void logic_mutate(const Json& request, Json& result);
+  // Points the wires and targets of graphs under `to` that named `from` at `to`,
+  // after a subtree moved in the edit layer.
+  void rewrite_logic_paths(const std::string& to, const std::string& from);
   bool dirty() const;
   pxr::UsdStageRefPtr stage_;
   pxr::SdfLayerHandle edit_layer_;
@@ -91,6 +102,8 @@ private:
   // undo history's handles to it stay valid.
   std::set<pxr::SdfLayerRefPtr> retained_layers_;
   bool last_edit_lights_only_ = false;
+  bool last_edit_logic_only_ = false;
+  logic::Catalogue logic_catalogue_;
 };
 
 Json compose_scene(const pxr::UsdStageRefPtr& stage, uint64_t revision);
@@ -110,5 +123,11 @@ using TextureConverter = std::function<void(const fs::path&, const fs::path&, co
 Json ingest_asset(const Json& request, const fs::path& project_directory,
                   const TextureConverter& convert = {}, const std::function<bool()>& canceled = {});
 std::string layer_text(const pxr::SdfLayerHandle& layer);
+// Whether the file at path is .usda text whose lines end with CRLF.
+bool file_uses_crlf(const fs::path& path);
+// Writes a layer to a file. A .usda layer is written with CRLF line ends when
+// crlf is set (native/usda_text.h), so a file keeps the line ends it was read with.
+void write_layer(const pxr::SdfLayerHandle& layer, const fs::path& path, bool crlf);
+// Saves a layer over its file, keeping that file's line ends.
 void atomic_save_layer(const pxr::SdfLayerHandle& layer);
 }

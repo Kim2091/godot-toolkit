@@ -1,0 +1,665 @@
+{
+  "meta": {
+    "schemaVersion": 1,
+    "componentPrefix": "lightspeed.trex.logic.",
+    "features": {
+      "optionWrites": true,
+      "gameValueWrites": true,
+      "globalGraphs": true
+    }
+  },
+  "components": [
+    {
+      "lightspeed.trex.logic.Add": {
+        "description": [
+          "Adds two numbers or vectors together.\n\nVector + Number will add the number to all components of the vector. Vector + Vector will add each piece separately, to create (a.x + b.x, a.y + b.y, ...). Vector + Vector will error if the vectors aren't the same size."
+        ],
+        "version": 1,
+        "uiName": "Add",
+        "language": "python",
+        "categoryDefinitions": "config/CategoryDefinition.json",
+        "categories": "Transform",
+        "inputs": {
+          "a": {
+            "description": [
+              "The first value to be added."
+            ],
+            "type": [
+              "float",
+              "float[2]",
+              "float[3]",
+              "float[4]"
+            ],
+            "uiName": "A"
+          },
+          "b": {
+            "description": [
+              "The second value to be added."
+            ],
+            "type": [
+              "float",
+              "float[2]",
+              "float[3]",
+              "float[4]"
+            ],
+            "uiName": "B"
+          }
+        },
+        "outputs": {
+          "sum": {
+            "description": [
+              "A + B"
+            ],
+            "type": [
+              "float",
+              "float[2]",
+              "float[3]",
+              "float[4]"
+            ],
+            "uiName": "Sum"
+          }
+        }
+      }
+    },
+    {
+      "lightspeed.trex.logic.GameValueReadNumber": {
+        "description": [
+          "Reads a plugin-injected game-state value as a float.\n\nPlugins write values via remixapi_SetGameValue(key, value) in remix_c.h. This component reads the value under the given key and parses it as a float. Accepts any string parseable as a C floating-point literal; otherwise the default is emitted."
+        ],
+        "version": 1,
+        "uiName": "Game Value Read Number",
+        "language": "python",
+        "categoryDefinitions": "config/CategoryDefinition.json",
+        "categories": "Sense",
+        "inputs": {
+          "key": {
+            "description": [
+              "The game-state key to read (e.g. 'windSpeed'). Plugins publish values under this key via remixapi_SetGameValue in remix_c.h."
+            ],
+            "type": "token",
+            "default": "",
+            "metadata": {
+              "tokenCategory": "String"
+            },
+            "uiName": "Key"
+          },
+          "defaultValue": {
+            "description": [
+              "Value emitted when the key has not been set by any plugin, or when the stored value does not parse as a number."
+            ],
+            "type": "float",
+            "default": 0.0,
+            "uiName": "Default"
+          }
+        },
+        "outputs": {
+          "value": {
+            "description": [
+              "The current value of the game-state key as a float. Accepts any string parseable as a C floating-point literal (trailing whitespace permitted); otherwise the default is emitted."
+            ],
+            "type": "float",
+            "default": 0.0,
+            "uiName": "Value"
+          }
+        }
+      }
+    },
+    {
+      "lightspeed.trex.logic.GameValueReadString": {
+        "description": [
+          "Reads a game value as text.\n\nPlugins write values via remixapi_SetGameValue(key, value) in remix_c.h, and graphs with the Game Value Write components. This component outputs the text under the given key, or the default when the key has not been set."
+        ],
+        "version": 1,
+        "uiName": "Game Value Read String",
+        "language": "python",
+        "categoryDefinitions": "config/CategoryDefinition.json",
+        "categories": "Sense",
+        "inputs": {
+          "key": {
+            "description": [
+              "The game-value key to read (e.g. 'logic.weatherName'). Plugins publish values under this key via remixapi_SetGameValue in remix_c.h."
+            ],
+            "type": "token",
+            "default": "",
+            "metadata": {
+              "tokenCategory": "String"
+            },
+            "uiName": "Key"
+          },
+          "defaultValue": {
+            "description": [
+              "Value emitted when the key has not been set."
+            ],
+            "type": "token",
+            "default": "",
+            "metadata": {
+              "tokenCategory": "String"
+            },
+            "uiName": "Default"
+          }
+        },
+        "outputs": {
+          "value": {
+            "description": [
+              "The current text of the game value, unchanged."
+            ],
+            "type": "token",
+            "default": "",
+            "metadata": {
+              "tokenCategory": "String"
+            },
+            "uiName": "Value"
+          }
+        }
+      }
+    },
+    {
+      "lightspeed.trex.logic.GameValueWriteString": {
+        "description": [
+          "Writes text to a game value (remixapi_SetGameValue).\n\nWrites the value under the key only when it changes, so other writers of the same key, such as the game's plugin, are not overwritten every frame. The last writer wins."
+        ],
+        "version": 1,
+        "uiName": "Game Value Write String",
+        "language": "python",
+        "categoryDefinitions": "config/CategoryDefinition.json",
+        "categories": "Act",
+        "inputs": {
+          "key": {
+            "description": [
+              "The game-value key to write. Use the prefix 'logic.' for values only graphs use, such as a value one graph writes and another reads."
+            ],
+            "type": "token",
+            "default": "",
+            "metadata": {
+              "tokenCategory": "String"
+            },
+            "uiName": "Key"
+          },
+          "value": {
+            "description": [
+              "The text to write."
+            ],
+            "type": "token",
+            "default": "",
+            "metadata": {
+              "tokenCategory": "String"
+            },
+            "uiName": "Value"
+          },
+          "enabled": {
+            "description": [
+              "If false, nothing is written and the key keeps its last value."
+            ],
+            "type": "bool",
+            "default": true,
+            "optional": true,
+            "uiName": "Enabled"
+          },
+          "clearOnCleanup": {
+            "description": [
+              "If true, the key is removed when the graph is unloaded or the key input changes, unless something else has written the key since."
+            ],
+            "type": "bool",
+            "default": true,
+            "optional": true,
+            "uiName": "Clear On Cleanup"
+          }
+        }
+      }
+    },
+    {
+      "lightspeed.trex.logic.RtxOptionWriteBool": {
+        "description": [
+          "Writes a Bool option while the graph runs.\n\nThe value goes into an in-memory option layer for Remix Logic at the given priority. It is never saved, and it is removed when the component is disabled or the graph is destroyed. Bool options apply when Strength reaches 0.5.\n\nWrites happen only while rtx.graph.enableOptionWrites is on. Options a graph cannot write (user settings, options without a saved value, and options read only at start-up) are refused and logged once."
+        ],
+        "version": 1,
+        "uiName": "Rtx Option Write Bool",
+        "language": "python",
+        "categoryDefinitions": "config/CategoryDefinition.json",
+        "categories": "Act",
+        "inputs": {
+          "optionName": {
+            "description": [
+              "The full name of the RTX option to write (e.g., 'rtx.someOption')."
+            ],
+            "type": "token",
+            "default": "",
+            "metadata": {
+              "tokenCategory": "String"
+            },
+            "uiName": "Option Name"
+          },
+          "value": {
+            "description": [
+              "The value to write."
+            ],
+            "type": "bool",
+            "default": false,
+            "uiName": "Value"
+          },
+          "enabled": {
+            "description": [
+              "If false, the component's value is removed and the option returns to what the other layers set."
+            ],
+            "type": "bool",
+            "default": true,
+            "optional": true,
+            "uiName": "Enabled"
+          },
+          "strength": {
+            "description": [
+              "The blend strength of the value (0.0 = no effect, 1.0 = full effect). Float and vector options blend with the layers below; Bool, Int and Vector2i options apply when it reaches 0.5. If two components write the same option at the same priority, the higher strength wins."
+            ],
+            "type": "float",
+            "default": 1.0,
+            "metadata": {
+              "hardMin": 0.0,
+              "hardMax": 1.0
+            },
+            "optional": true,
+            "uiName": "Strength"
+          },
+          "priority": {
+            "description": [
+              "The priority of the option layer the value is written to. Numbers are rounded to the nearest positive integer. Higher values are blended on top of lower values, including the layers of Rtx Option Layer Action components."
+            ],
+            "type": "float",
+            "default": 10000.0,
+            "metadata": {
+              "hardMin": 100.0,
+              "hardMax": 10000000.0,
+              "softMin": 1000.0,
+              "softMax": 20000.0,
+              "uiStep": 100.0
+            },
+            "optional": true,
+            "uiName": "Priority"
+          }
+        },
+        "outputs": {
+          "applied": {
+            "description": [
+              "True while the component's value is in its option layer. False when writes are off (rtx.graph.enableOptionWrites), the component is disabled, the option was refused, or a stronger component writes the same option at the same priority."
+            ],
+            "type": "bool",
+            "default": false,
+            "uiName": "Applied"
+          }
+        }
+      }
+    },
+    {
+      "lightspeed.trex.logic.RtxOptionWriteNumber": {
+        "description": [
+          "Writes a Float or Int option while the graph runs.\n\nThe value goes into an in-memory option layer for Remix Logic at the given priority. It is never saved, and it is removed when the component is disabled or the graph is destroyed. Float options blend with the layers below by Strength. Int options apply when Strength reaches 0.5.\n\nWrites happen only while rtx.graph.enableOptionWrites is on. Options a graph cannot write (user settings, options without a saved value, and options read only at start-up) are refused and logged once."
+        ],
+        "version": 1,
+        "uiName": "Rtx Option Write Number",
+        "language": "python",
+        "categoryDefinitions": "config/CategoryDefinition.json",
+        "categories": "Act",
+        "inputs": {
+          "optionName": {
+            "description": [
+              "The full name of the RTX option to write (e.g., 'rtx.someOption')."
+            ],
+            "type": "token",
+            "default": "",
+            "metadata": {
+              "tokenCategory": "String"
+            },
+            "uiName": "Option Name"
+          },
+          "value": {
+            "description": [
+              "The value to write. It is rounded to the nearest integer for an Int option, and clamped to the option's limits."
+            ],
+            "type": "float",
+            "default": 0.0,
+            "uiName": "Value"
+          },
+          "enabled": {
+            "description": [
+              "If false, the component's value is removed and the option returns to what the other layers set."
+            ],
+            "type": "bool",
+            "default": true,
+            "optional": true,
+            "uiName": "Enabled"
+          },
+          "strength": {
+            "description": [
+              "The blend strength of the value (0.0 = no effect, 1.0 = full effect). Float and vector options blend with the layers below; Bool, Int and Vector2i options apply when it reaches 0.5. If two components write the same option at the same priority, the higher strength wins."
+            ],
+            "type": "float",
+            "default": 1.0,
+            "metadata": {
+              "hardMin": 0.0,
+              "hardMax": 1.0
+            },
+            "optional": true,
+            "uiName": "Strength"
+          },
+          "priority": {
+            "description": [
+              "The priority of the option layer the value is written to. Numbers are rounded to the nearest positive integer. Higher values are blended on top of lower values, including the layers of Rtx Option Layer Action components."
+            ],
+            "type": "float",
+            "default": 10000.0,
+            "metadata": {
+              "hardMin": 100.0,
+              "hardMax": 10000000.0,
+              "softMin": 1000.0,
+              "softMax": 20000.0,
+              "uiStep": 100.0
+            },
+            "optional": true,
+            "uiName": "Priority"
+          }
+        },
+        "outputs": {
+          "applied": {
+            "description": [
+              "True while the component's value is in its option layer. False when writes are off (rtx.graph.enableOptionWrites), the component is disabled, the option was refused, or a stronger component writes the same option at the same priority."
+            ],
+            "type": "bool",
+            "default": false,
+            "uiName": "Applied"
+          }
+        }
+      }
+    },
+    {
+      "lightspeed.trex.logic.RtxOptionWriteVector3": {
+        "description": [
+          "Writes a Vector3 option while the graph runs.\n\nThe value goes into an in-memory option layer for Remix Logic at the given priority. It is never saved, and it is removed when the component is disabled or the graph is destroyed. The value blends with the layers below by Strength.\n\nWrites happen only while rtx.graph.enableOptionWrites is on. Options a graph cannot write (user settings, options without a saved value, and options read only at start-up) are refused and logged once."
+        ],
+        "version": 1,
+        "uiName": "Rtx Option Write Vector3",
+        "language": "python",
+        "categoryDefinitions": "config/CategoryDefinition.json",
+        "categories": "Act",
+        "inputs": {
+          "optionName": {
+            "description": [
+              "The full name of the RTX option to write (e.g., 'rtx.someOption')."
+            ],
+            "type": "token",
+            "default": "",
+            "metadata": {
+              "tokenCategory": "String"
+            },
+            "uiName": "Option Name"
+          },
+          "value": {
+            "description": [
+              "The value to write. It is clamped to the option's limits."
+            ],
+            "type": "float[3]",
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "uiName": "Value"
+          },
+          "enabled": {
+            "description": [
+              "If false, the component's value is removed and the option returns to what the other layers set."
+            ],
+            "type": "bool",
+            "default": true,
+            "optional": true,
+            "uiName": "Enabled"
+          },
+          "strength": {
+            "description": [
+              "The blend strength of the value (0.0 = no effect, 1.0 = full effect). Float and vector options blend with the layers below; Bool, Int and Vector2i options apply when it reaches 0.5. If two components write the same option at the same priority, the higher strength wins."
+            ],
+            "type": "float",
+            "default": 1.0,
+            "metadata": {
+              "hardMin": 0.0,
+              "hardMax": 1.0
+            },
+            "optional": true,
+            "uiName": "Strength"
+          },
+          "priority": {
+            "description": [
+              "The priority of the option layer the value is written to. Numbers are rounded to the nearest positive integer. Higher values are blended on top of lower values, including the layers of Rtx Option Layer Action components."
+            ],
+            "type": "float",
+            "default": 10000.0,
+            "metadata": {
+              "hardMin": 100.0,
+              "hardMax": 10000000.0,
+              "softMin": 1000.0,
+              "softMax": 20000.0,
+              "uiStep": 100.0
+            },
+            "optional": true,
+            "uiName": "Priority"
+          }
+        },
+        "outputs": {
+          "applied": {
+            "description": [
+              "True while the component's value is in its option layer. False when writes are off (rtx.graph.enableOptionWrites), the component is disabled, the option was refused, or a stronger component writes the same option at the same priority."
+            ],
+            "type": "bool",
+            "default": false,
+            "uiName": "Applied"
+          }
+        }
+      }
+    }
+  ],
+  "options": [
+    {
+      "name": "rtx.accel.clusterYoungFrames",
+      "type": "int",
+      "default": "30",
+      "min": null,
+      "max": null,
+      "flags": [],
+      "hasOnChange": false,
+      "environment": null,
+      "writeClass": "step",
+      "blends": false,
+      "writeReason": "Applies once the strength reaches 0.5.",
+      "description": "Merged BLAS instances form stable clusters: instances with the same key (TLAS class and rtx.mergedBucketCellSize cell) always form the same buckets, filled in a fixed order. Instances created within this many frames stay in buckets of their own, so streaming does not rebuild their cell's cluster every frame. 0 = off."
+    },
+    {
+      "name": "rtx.accel.tlasRefitMovedFraction",
+      "type": "float",
+      "default": "0.25",
+      "min": null,
+      "max": null,
+      "flags": [],
+      "hasOnChange": false,
+      "environment": null,
+      "writeClass": "blend",
+      "blends": true,
+      "writeReason": "Blends over the layers below by strength.",
+      "description": "With rtx.accel.tlasRefit: a TLAS is fully built again when more than this fraction (0 to 1) of its instances moved since its last full build."
+    },
+    {
+      "name": "rtx.adaptiveResolutionReservedGPUMemoryGiB",
+      "type": "int",
+      "default": "2",
+      "min": null,
+      "max": null,
+      "flags": [],
+      "hasOnChange": false,
+      "environment": null,
+      "writeClass": "refused",
+      "blends": false,
+      "writeReason": "Read only before the render targets are created.",
+      "description": "The amount of GPU memory in gibibytes to reserve away from consideration for adaptive resolution replacement textures.\nThis value should only be changed to reflect the estimated amount of memory Remix itself consumes on the GPU (aside from texture loading, mostly from rendering-related buffers) and should not be changed otherwise.\nOnly relevant when force high resolution replacement textures is disabled and adaptive resolution replacement textures is enabled. See asset estimated size parameter for more information.\n"
+    },
+    {
+      "name": "rtx.advanceTime",
+      "type": "bool",
+      "default": "True",
+      "min": null,
+      "max": null,
+      "flags": [],
+      "hasOnChange": true,
+      "environment": "RTX_ADVANCE_TIME",
+      "writeClass": "costly",
+      "blends": false,
+      "writeReason": "Each change runs a change handler or retranslates draw calls. Avoid changing it every frame.",
+      "description": "A flag to enable or disable advancing time used by Remix subsystems (particle effects, animations, etc.).\n"
+    },
+    {
+      "name": "rtx.apiRecord.autoMarkerFrames",
+      "type": "string",
+      "default": "",
+      "min": null,
+      "max": null,
+      "flags": [],
+      "hasOnChange": false,
+      "environment": "RTX_API_RECORD_MARKER_FRAMES",
+      "writeClass": "refused",
+      "blends": false,
+      "writeReason": "Strings, hash sets, hash vectors and key bindings cannot be written by a graph.",
+      "description": "A comma-separated list of recorded frame numbers at which a scene marker is added automatically, for example '300,900', for scripted recordings and tests. Empty = none."
+    },
+    {
+      "name": "rtx.atmosphere.aerosolTint",
+      "type": "float3",
+      "default": "1, 1, 1",
+      "min": null,
+      "max": null,
+      "flags": [],
+      "hasOnChange": false,
+      "environment": null,
+      "writeClass": "blend",
+      "blends": true,
+      "writeReason": "Blends over the layers below by strength.",
+      "description": "A per-channel multiplier on the haze's scattering and absorption together. 1, 1, 1 leaves the haze as configured. Lowering a channel makes the haze affect that color less, so 1, 0.8, 0.55 gives a warm dust storm. Weather and game integrations can set it."
+    },
+    {
+      "name": "rtx.graph.enableGlobalGraphs",
+      "type": "bool",
+      "default": "False",
+      "min": null,
+      "max": null,
+      "flags": [],
+      "hasOnChange": false,
+      "environment": null,
+      "writeClass": "refused",
+      "blends": false,
+      "writeReason": "Controls graph evaluation itself.",
+      "description": "Run the global graphs of the loaded mods: OmniGraph prims under /RootNode/logic, which run once while their mod is loaded instead of once per replaced mesh or light.\nA global graph cannot target prims.  Turning this off destroys their instances, which runs their components' cleanup."
+    },
+    {
+      "name": "rtx.graph.enableOptionWrites",
+      "type": "bool",
+      "default": "False",
+      "min": null,
+      "max": null,
+      "flags": [],
+      "hasOnChange": false,
+      "environment": null,
+      "writeClass": "refused",
+      "blends": false,
+      "writeReason": "Controls graph evaluation itself.",
+      "description": "Let Remix Logic graphs write RTX options.  If disabled, the Rtx Option Write components write nothing and remove the values they wrote.\nTheir values go into in-memory option layers named 'Remix Logic/Option Writes', which are never saved.  Options a graph cannot write are listed in the Remix Logic catalogue."
+    }
+  ],
+  "gameValues": [
+    {
+      "key": "__sky.lightningStrike",
+      "type": "text",
+      "meaning": "Each new value is one lightning strike: \"<n>\" or \"<n> <x> <y> <z>\" in render space.",
+      "reader": "NUMOS clouds",
+      "enabledBy": "rtx.atmosphere.lightningEnable"
+    },
+    {
+      "key": "__sky.lightningFromGame",
+      "type": "bool",
+      "meaning": "\"1\" stops the automatic lightning strikes, so the sky flashes only when the game does.",
+      "reader": "NUMOS clouds",
+      "enabledBy": "rtx.atmosphere.lightningEnable"
+    },
+    {
+      "key": "__sky.settings",
+      "type": "text",
+      "meaning": "The game's live sky settings: \"key=value;key=value\" with NUMOS setting names.",
+      "reader": "NUMOS weather",
+      "enabledBy": "rtx.weather.gameSky"
+    },
+    {
+      "key": "__sky.exposureBias",
+      "type": "number",
+      "meaning": "Exposure bias in stops, added to the tone mapper's.",
+      "reader": "Tone mapping",
+      "enabledBy": "rtx.weather.gameSky"
+    },
+    {
+      "key": "__mcrtx.world_origin.x",
+      "type": "number",
+      "meaning": "X of the render origin the host submits the scene relative to.",
+      "reader": "Camera origin",
+      "enabledBy": "rtx.worldOrigin.enable"
+    },
+    {
+      "key": "__mcrtx.world_origin.y",
+      "type": "number",
+      "meaning": "Y of the render origin the host submits the scene relative to.",
+      "reader": "Camera origin",
+      "enabledBy": "rtx.worldOrigin.enable"
+    },
+    {
+      "key": "__mcrtx.world_origin.z",
+      "type": "number",
+      "meaning": "Z of the render origin the host submits the scene relative to.",
+      "reader": "Camera origin",
+      "enabledBy": "rtx.worldOrigin.enable"
+    },
+    {
+      "key": "__grade.saturation",
+      "type": "number",
+      "meaning": "Saturation of the game's colour grade.",
+      "reader": "Game grade",
+      "enabledBy": "rtx.tonemap.gameGrade"
+    },
+    {
+      "key": "__grade.contrast",
+      "type": "number",
+      "meaning": "Contrast of the game's colour grade.",
+      "reader": "Game grade",
+      "enabledBy": "rtx.tonemap.gameGrade"
+    },
+    {
+      "key": "__grade.brightness",
+      "type": "number",
+      "meaning": "Brightness of the game's colour grade.",
+      "reader": "Game grade",
+      "enabledBy": "rtx.tonemap.gameGrade"
+    },
+    {
+      "key": "__grade.tint",
+      "type": "text",
+      "meaning": "Tint of the game's colour grade: \"<r> <g> <b> <amount>\".",
+      "reader": "Game grade",
+      "enabledBy": "rtx.tonemap.gameGrade"
+    },
+    {
+      "key": "logic.*",
+      "type": "text",
+      "meaning": "Values graphs share: one graph writes logic.<name> with a Game Value Write component, others read it.",
+      "reader": "Remix Logic graphs",
+      "enabledBy": null
+    },
+    {
+      "key": "*",
+      "type": "number",
+      "meaning": "Any key a RemixFx effect binds a parameter to with param.<id>.gameValue.",
+      "reader": "RemixFx effects",
+      "enabledBy": null
+    }
+  ]
+}

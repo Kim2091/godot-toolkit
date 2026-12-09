@@ -1,0 +1,85 @@
+### assets/0_mod.usda
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Unknown Game"
+        string lightspeed_layer_type = "replacement"
+    }
+    endTimeCode = 100
+    metersPerUnit = 1
+    startTimeCode = 0
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+def "RootNode"
+{
+    over "Looks"
+    {
+        over "mat_0123456789ABCDEF"
+        {
+            over "Shader"
+            {
+                color3f inputs:albedo_tint = (1.5, 1, 0.5)
+                float inputs:clear_coat_weight = 0.75
+                float inputs:displace_out = 0.1
+                float inputs:dlss_control_mask_intensity = 0.5
+                bool inputs:enable_emission_animated_only = 1
+                bool inputs:enable_thin_film = 1
+                float inputs:metallic_constant = 0.8
+                float inputs:pearlescent_weight = 0.5
+                int inputs:roughness_encoding = 3
+                float inputs:specular_metal_strength = 0.4
+                int inputs:sprite_sheet_cols = 2
+                int inputs:sprite_sheet_fps = 12
+                int inputs:sprite_sheet_rows = 4
+                float inputs:texture_rotation = 30
+                float2 inputs:texture_scale = (2, 0.5)
+                float inputs:thin_film_thickness_constant = 450
+                bool openremix:directSpecular = 0
+                float openremix:iridescence:filmIor = 2.4
+                color3f openremix:metal:color = (0.9, 0.8, 0.5)
+                int openremix:remap:roughness:channel = 3
+            }
+        }
+    }
+
+    def Xform "StudioAssets"
+    {
+        def SphereLight "SphereLight" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            float3[] extent = [(-5, -5, -5), (5, 5, 5)]
+            color3f inputs:color = (1, 1, 1)
+            bool inputs:enableColorTemperature = 0
+            float inputs:exposure = 0
+            float inputs:intensity = 100
+            float inputs:radius = 5
+            float inputs:remix:cookie:fov = 30
+            float inputs:shaping:cone:angle = 40
+            float3 xformOp:rotateXYZ = (0, -0, 0)
+            float3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (0, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        }
+    }
+}
+
+### mod.usda
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Unknown Game"
+        string lightspeed_layer_type = "replacement"
+    }
+    endTimeCode = 100
+    metersPerUnit = 1
+    startTimeCode = 0
+    subLayers = [
+        @assets/0_mod.usda@
+    ]
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+

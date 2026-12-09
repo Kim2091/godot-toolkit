@@ -175,6 +175,8 @@ void publish_game_inheritance(const std::vector<InheritedMod>& mods,
   const auto offsets = root->GetSubLayerOffsets();
   layers.push_back("assets/studio_inherited.usda"); root->SetSubLayerPaths(layers);
   for (size_t i = 0; i < offsets.size(); ++i) root->SetSubLayerOffset(offsets[i], i);
-  if (!root->Save()) throw std::runtime_error("Could not publish combined mod root");
+  // Keep the line ends of the mod root it was read from.
+  if (file_uses_crlf(root->GetRealPath())) write_layer(root, root->GetRealPath(), true);
+  else if (!root->Save()) throw std::runtime_error("Could not publish combined mod root");
 }
 }

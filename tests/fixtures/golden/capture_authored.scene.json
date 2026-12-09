@@ -1,0 +1,332 @@
+{
+  "cameras": [],
+  "category_sources": [],
+  "lights": [
+    {
+      "angle": 0.5299999713897705,
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "cone_angle": 40.0,
+      "cone_softness": 0.0,
+      "cookie": "",
+      "cookie_fov": 30.0,
+      "cookie_up": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "focus": 0.0,
+      "height": 1.0,
+      "id": "/RootNode/StudioAssets/SphereLight",
+      "ies": "",
+      "intensity": 100.0,
+      "length": 1.0,
+      "radius": 5.0,
+      "source_path": "/RootNode/StudioAssets/SphereLight",
+      "texture": "",
+      "transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "type": "SphereLight",
+      "width": 1.0
+    }
+  ],
+  "materials": [
+    {
+      "albedo": [
+        0.699999988079071,
+        0.699999988079071,
+        0.699999988079071
+      ],
+      "albedo_texture": "",
+      "alpha_reference": 0,
+      "alpha_test": 7,
+      "anisotropy": 0.0,
+      "blend_enabled": false,
+      "blend_type": 0,
+      "displace_in": 0.05000000074505806,
+      "displace_out": 0.10000000149011612,
+      "emissive": [
+        1.0,
+        0.10000000149011612,
+        0.10000000149011612
+      ],
+      "emissive_intensity": 0.0,
+      "emissive_texture": "",
+      "extensions": {
+        "direct_specular": false,
+        "metal_color": [
+          0.8999999761581421,
+          0.800000011920929,
+          0.5
+        ],
+        "remap": {
+          "roughness": {
+            "bias": 0.0,
+            "channel": 3,
+            "curve": 0,
+            "exponent": 1.0,
+            "invert": false,
+            "scale": 1.0
+          }
+        }
+      },
+      "filter_mode": 1,
+      "height_texture": "",
+      "id": "/RootNode/Looks/mat_0123456789ABCDEF",
+      "inverted_blend": false,
+      "ior": 1.2999999523162842,
+      "iridescence": {
+        "flow_amplitude": 0.0,
+        "flow_scale": 1.0,
+        "flow_speed": 0.10000000149011612,
+        "from_alpha": false,
+        "ior": 2.4000000953674316,
+        "max": 800.0,
+        "min": 100.0,
+        "strength": 1.0,
+        "structural": 0.0,
+        "texture": "",
+        "thickness": 450.0
+      },
+      "kind": "opaque",
+      "metallic": 0.800000011920929,
+      "metallic_texture": "",
+      "normal_encoding": 0,
+      "normal_texture": "",
+      "opacity": 1.0,
+      "remix_plus": {
+        "albedo_tint": [
+          1.5,
+          1.0,
+          0.5
+        ],
+        "clear_coat": {
+          "pearlescent_color": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "pearlescent_exponent": 3.0,
+          "pearlescent_weight": 0.5,
+          "roughness": 0.05000000074505806,
+          "weight": 0.75
+        },
+        "dlss_control_mask": {
+          "enabled": true,
+          "intensity": 0.5,
+          "structural": 0.699999988079071,
+          "tone": 0.30000001192092896
+        },
+        "emission_animated_only": true,
+        "spec_gloss": {
+          "metal_strength": 0.4000000059604645,
+          "params": [
+            0.3499999940395355,
+            0.6499999761581421,
+            1.0
+          ],
+          "roughness_encoding": 3,
+          "tint": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "texture_transform": {
+          "offset": [
+            0.0,
+            0.0
+          ],
+          "rotation": 30.0,
+          "scale": [
+            2.0,
+            0.5
+          ],
+          "scroll_angle": 0.0,
+          "scroll_rate": 0.0
+        }
+      },
+      "roughness": 0.5,
+      "roughness_texture": "",
+      "sprite_sheet": {
+        "columns": 2,
+        "fps": 12,
+        "rows": 4
+      },
+      "tangent_texture": "",
+      "thin_wall_thickness": 0.0010000000474974513,
+      "thin_walled": false,
+      "transmittance": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "transmittance_distance": 1.0,
+      "use_diffuse_layer": false,
+      "use_legacy_alpha": true,
+      "wrap_mode_u": 1,
+      "wrap_mode_v": 1
+    }
+  ],
+  "meshes": [
+    {
+      "alpha_blend_to_cutout": false,
+      "alpha_state": {
+        "alphaBlendEnabled": false,
+        "alphaBlendOp": 0,
+        "alphaTestCompareOp": 7,
+        "alphaTestEnabled": false,
+        "alphaTestReferenceValue": 0,
+        "colorBlendOp": 0,
+        "dstAlphaBlendFactor": 7,
+        "dstColorBlendFactor": 7,
+        "isTextureFactorBlend": false,
+        "isVertexColorBakedLighting": true,
+        "srcAlphaBlendFactor": 1,
+        "srcColorBlendFactor": 6,
+        "tFactor": 4294967295,
+        "textureAlphaArg1Source": 1,
+        "textureAlphaArg2Source": 0,
+        "textureAlphaOperation": 1,
+        "textureColorArg1Source": 1,
+        "textureColorArg2Source": 0,
+        "textureColorOperation": 3,
+        "writeMask": 15
+      },
+      "double_sided": false,
+      "id": "/RootNode/instances/inst_0123456789ABCDEF_0/mesh",
+      "ignore_alpha": false,
+      "prototype": 0,
+      "skeleton": "",
+      "skinned": false,
+      "source_path": "/RootNode/meshes/mesh_0123456789ABCDEF/mesh",
+      "surfaces": [
+        {
+          "category_flags": 0
+        }
+      ],
+      "transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "alpha_blend_to_cutout": false,
+      "alpha_state": {
+        "alphaBlendEnabled": false,
+        "alphaBlendOp": 0,
+        "alphaTestCompareOp": 7,
+        "alphaTestEnabled": false,
+        "alphaTestReferenceValue": 0,
+        "colorBlendOp": 0,
+        "dstAlphaBlendFactor": 7,
+        "dstColorBlendFactor": 7,
+        "isTextureFactorBlend": false,
+        "isVertexColorBakedLighting": true,
+        "srcAlphaBlendFactor": 1,
+        "srcColorBlendFactor": 6,
+        "tFactor": 4294967295,
+        "textureAlphaArg1Source": 1,
+        "textureAlphaArg2Source": 0,
+        "textureAlphaOperation": 1,
+        "textureColorArg1Source": 1,
+        "textureColorArg2Source": 0,
+        "textureColorOperation": 3,
+        "writeMask": 15
+      },
+      "double_sided": false,
+      "id": "/RootNode/instances/inst_0123456789ABCDEF_1/mesh",
+      "ignore_alpha": false,
+      "prototype": 0,
+      "skeleton": "",
+      "skinned": false,
+      "source_path": "/RootNode/meshes/mesh_0123456789ABCDEF/mesh",
+      "surfaces": [
+        {
+          "category_flags": 0
+        }
+      ],
+      "transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        4.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  ],
+  "meters_per_unit": 1.0,
+  "prototypes": [
+    {
+      "surfaces": [
+        {
+          "indices": {
+            "base64": "AAAAAAEAAAACAAAAAgAAAAMAAAAAAAAA",
+            "type": "i32"
+          },
+          "material": "/RootNode/Looks/mat_0123456789ABCDEF",
+          "normals": {
+            "base64": "AAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAA",
+            "type": "vec3"
+          },
+          "positions": {
+            "base64": "AACAPwAAAAAAAIC/AACAvwAAAAAAAIC/AACAvwAAAAAAAIA/AACAPwAAAAAAAIA/",
+            "type": "vec3"
+          },
+          "uvs": {
+            "base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "type": "vec2"
+          }
+        }
+      ]
+    }
+  ],
+  "revision": 24,
+  "skeletons": {},
+  "up_axis": "Y",
+  "warnings": []
+}

@@ -55,7 +55,7 @@ func run() -> void:
 	app.renderer.response_received.connect(func(response: Dictionary):
 		check(response.get("ok", false), str(response))
 		if response.get("request_op") == "start":
-			app.renderer.send({"op": "settings", "settings": {"rtx.autoExposure.enabled": "False", "rtx.tonemap.tonemapOperator": "0"}}))
+			app.renderer.send(smoke_settings(response)))
 	app._command({"op": "create", "capture": captures.path_join("capture.usda"), "path": directory.path_join("project/work.usda")})
 	check(app.last_scene.get("category_sources", []).has(config), "Godot must receive the game's category source")
 	check(int(app.last_scene.meshes[0].surfaces[0].category_flags) == 256, "Hash classification must reach the viewport scene")
@@ -81,3 +81,16 @@ func run() -> void:
 	print("Capture category GPU test: ", "FAILED" if failed else "passed", "; artifacts: ", directory)
 	await process_frame
 	quit(1 if failed else 0)
+
+# Fixed exposure and an identity tone curve keep the colour checks independent
+# of automatic exposure and hue remapping. rtx.tonemap.tonemapOperator exists
+# only in the stock (gmod) runtime: the strict settings op would fail on Remix
+# Plus, so the Plus worker (whose start result has capabilities.remix_plus) gets
+# it through the optional op, which leaves an unknown option unset.
+func smoke_settings(start: Dictionary) -> Dictionary:
+	var request := {"op": "settings", "settings": {"rtx.autoExposure.enabled": "False"}}
+	if start.get("result", {}).get("capabilities", {}).has("remix_plus"):
+		request["optional"] = {"rtx.tonemap.tonemapOperator": "0"}
+	else:
+		request.settings["rtx.tonemap.tonemapOperator"] = "0"
+	return request

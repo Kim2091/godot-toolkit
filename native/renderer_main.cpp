@@ -7,6 +7,9 @@
 #include "alpha_state.h"
 #include "render_categories.h"
 #include "scene_buffers.h"
+#ifdef REMIX_PLUS_API
+#include "remix_plus_materials.h"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -188,6 +191,12 @@ public:
       retained_api_.update = reinterpret_cast<PFN_remixapi_UpdateRetainedInstances>(symbol("remixapi_UpdateRetainedInstances"));
       retained_api_.destroy = reinterpret_cast<PFN_remixapi_DestroyRetainedInstances>(symbol("remixapi_DestroyRetainedInstances"));
       retained_api_.draw = reinterpret_cast<PFN_remixapi_DrawRetainedInstances>(symbol("remixapi_DrawRetainedInstances"));
+      // QueryStructSupport where the runtime has it (its answer is final), the
+      // named version exports where it does not (older Remix Plus builds).
+      plus_support_ = remix_plus::detect(reinterpret_cast<remix_plus::QueryStructSupportFn>(symbol("remixapi_QueryStructSupport")), [&](const char* name) {
+        auto version = reinterpret_cast<uint32_t (*)()>(symbol(name));
+        return version ? version() : 0u;
+      });
     }
 #else
     remixapi_FeatureAvailability features{};
@@ -273,6 +282,16 @@ public:
     // close. Without it, Remix keeps every mip of the textures in use. It takes
     // effect as textures are first registered, so set it before the scene arrives.
     checked(api_.SetConfigVariable("rtx.texturemanager.samplerFeedbackEnable", "False"), "Keep viewport textures at full resolution");
+#ifdef REMIX_PLUS_API
+    // The energy-conserving BSDF at "Opt-in materials only", as a mod whose
+    // materials opt in sets it: materials with BSDF Model "Energy-conserving"
+    // show their OpenPBR inputs, every other material keeps the legacy look.
+    // Only where the runtime reads the OpenPBR struct; an older runtime without
+    // the option records it as unsupported.
+    if (plus_support_.reads(remix_plus::open_pbr_type))
+      optional_options_.apply(Json{{"rtx.opaqueMaterial.energyConservingBsdf.mode", "1"}},
+                              [&](const char* key, const char* value) { return api_.SetConfigVariable(key, value); });
+#endif
     }
     api_.SetUIState(REMIXAPI_UI_STATE_NONE);
     camera_ = {{"position", {0, 2, 5}}, {"forward", {0, 0, -1}}, {"up", {0, 1, 0}}, {"right", {1, 0, 0}}, {"fov", 60.0}};
@@ -281,6 +300,10 @@ public:
 #ifdef _WIN32
     if (shared_) result["frame"] = exported;
     if (!export_error.is_null()) result["frame_error"] = export_error;
+#endif
+#ifdef REMIX_PLUS_API
+    // What the runtime reads of Remix Plus, for the Remix renderer only: OpenRemix's result keeps its keys.
+    if (!openremix_) result["capabilities"]["remix_plus"] = plus_capabilities();
 #endif
     if (message.contains("render_settings")) result["render_settings"] = render_settings(message.at("render_settings"));
     return result;
@@ -501,6 +524,23 @@ public:
       checked(api_.SetConfigVariable(it.key().c_str(), it.value().get<std::string>().c_str()), ("Set render setting " + it.key()).c_str());
     }
   }
+  // Options the runtime may not have (OptionalOptions): a refused one is logged
+  // and reported, and the others still apply. Remix renderer under Remix Plus's
+  // worker only.
+  Json optional_settings(const Json& data) {
+    require_running();
+#ifdef REMIX_PLUS_API
+    if (!openremix_) {
+      const auto refused = optional_options_.apply(data, [&](const char* key, const char* value) { return api_.SetConfigVariable(key, value); });
+      for (const auto& key : refused) std::cerr << "The runtime has no option " << key << "; left unset\n";
+      return {{"options_unsupported", optional_options_.unsupported}};
+    }
+#endif
+    throw std::runtime_error("Optional render settings need the Remix renderer with the Remix Plus worker");
+  }
+#ifdef REMIX_PLUS_API
+  Json plus_capabilities() const { return {{"structs", plus_support_.json()}, {"options_unsupported", optional_options_.unsupported}}; }
+#endif
   Json render_settings(const Json& data) {
     require_running();
     const auto requested = studio::RenderSettings::parse(data, openremix_);
@@ -509,6 +549,9 @@ public:
     render_variables_ = openremix_ ? effective.openremix_variables() : effective.variables();
     settings(render_variables_);
     auto result = effective.json(openremix_);
+#ifdef REMIX_PLUS_API
+    if (!openremix_) result["remix_plus"] = {{"options_unsupported", optional_options_.unsupported}};
+#endif
     requested_settings_ = requested;
     effective_settings_ = result;
     return result;
@@ -675,7 +718,7 @@ private:
     glass.transmittanceColor = vector3(data.value("transmittance", Json::array({1, 1, 1})));
     glass.transmittanceMeasurementDistance = data.value("transmittance_distance", 1.f);
     glass.thinWallThickness_hasvalue = data.value("thin_walled", false);
-    glass.thinWallThickness_value = data.value("thin_wall_thickness", 1.f);
+    glass.thinWallThickness_value = data.value("thin_wall_thickness", .001f);
     glass.useDiffuseLayer = data.value("use_diffuse_layer", false);
     info.pNext = data.value("kind", std::string("opaque")) == "translucent" ? static_cast<void*>(&glass) : static_cast<void*>(&opaque);
     remixapi_MaterialNormalEncodingEXT normal_encoding{};
@@ -867,63 +910,10 @@ private:
       }
     }
 #ifdef REMIX_PLUS_API
-    // Remix Plus's remixapi_MaterialInfoSpriteSheetEXT (struct type 0x4E56000C), laid
-    // out here so the worker builds against headers that predate it; a runtime
-    // that predates it ignores it and animates every texture.
-    struct SpriteSheetExt { remixapi_StructType sType; void* pNext; remixapi_Bool emissionAnimatedOnly; } sprite_sheet{};
-    // Remix Plus's own material extensions, each where the runtime reports it
-    // (remixapi_Get*Version); a runtime without one would ignore or misread it.
-    remixapi_MaterialInfoOpaqueAlbedoTintEXT albedo_tint{};
-    remixapi_MaterialInfoTextureTransformEXT texture_transform{};
-    remixapi_MaterialInfoOpaqueClearCoatEXT clear_coat{};
-    remixapi_MaterialInfoOpaqueSpecGlossEXT spec_gloss{};
-    if (!openremix_ && data.value("kind", std::string("opaque")) != "translucent") {
-      const auto unit = [&](const Json& v, float fallback) { return finite(v.is_number() ? v.get<float>() : fallback, fallback, 0, 1); };
-      const auto available = [&](const char* version) {
-        auto query = reinterpret_cast<uint32_t (*)()>(symbol(version));
-        return query && query() >= 1;
-      };
-      const auto chain = [&](auto& ext, remixapi_StructType type) {
-        ext.sType = type; ext.pNext = info.pNext; info.pNext = &ext;
-      };
-      if (plus.value("emission_animated_only", false)) {
-        sprite_sheet.emissionAnimatedOnly = 1;
-        chain(sprite_sheet, remixapi_StructType(0x4E56000C));
-      }
-      if (const auto tint = plus.find("albedo_tint"); tint != plus.end() && tint->size() == 3 && available("remixapi_GetMaterialAlbedoTintVersion")) {
-        albedo_tint.albedoTint = {finite((*tint)[0], 1, 0, 16), finite((*tint)[1], 1, 0, 16), finite((*tint)[2], 1, 0, 16)};
-        chain(albedo_tint, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT);
-      }
-      if (const auto t = plus.find("texture_transform"); t != plus.end()) {
-        const auto scale = t->value("scale", Json::array({1, 1})), offset = t->value("offset", Json::array({0, 0}));
-        texture_transform.textureScale_hasvalue = true;
-        texture_transform.textureScale_value = {finite(scale[0], 1, -65504, 65504), finite(scale[1], 1, -65504, 65504)};
-        texture_transform.textureOffset = {finite(offset[0], 0, -65504, 65504), finite(offset[1], 0, -65504, 65504)};
-        texture_transform.textureRotation = finite(t->value("rotation", 0.f), 0, -65504, 65504);
-        texture_transform.textureScrollRate = finite(t->value("scroll_rate", 0.f), 0, -65504, 65504);
-        texture_transform.textureScrollAngle = finite(t->value("scroll_angle", 0.f), 0, -65504, 65504);
-        chain(texture_transform, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT);
-      }
-      if (const auto c = plus.find("clear_coat"); c != plus.end() && available("remixapi_GetClearCoatMaterialVersion")) {
-        clear_coat.clearCoatWeight = unit(c->value("weight", Json(0.f)), 0);
-        clear_coat.clearCoatRoughness = unit(c->value("roughness", Json(0.f)), 0);
-        const auto pearl = c->value("pearlescent_color", Json::array({0, 0, 0}));
-        clear_coat.pearlescentColor = {unit(pearl[0], 0), unit(pearl[1], 0), unit(pearl[2], 0)};
-        clear_coat.pearlescentWeight = unit(c->value("pearlescent_weight", Json(0.f)), 0);
-        clear_coat.pearlescentExponent = finite(c->value("pearlescent_exponent", 3.f), 3, .1f, 32);
-        chain(clear_coat, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_CLEAR_COAT_EXT);
-      }
-      if (const auto g = plus.find("spec_gloss"); g != plus.end() && available("remixapi_GetSpecGlossMaterialVersion")) {
-        spec_gloss.roughnessEncoding = uint32_t(std::clamp(g->value("roughness_encoding", 0), 0, 3));
-        spec_gloss.metalStrength = unit(g->value("metal_strength", Json(0.f)), 0);
-        const auto params = g->value("params", Json::array({.35, .65, 1})), tint = g->value("tint", Json::array({0, 0, 0}));
-        spec_gloss.specularMetalLow = unit(params[0], .35f);
-        spec_gloss.specularMetalHigh = unit(params[1], .65f);
-        spec_gloss.metalAlbedoLuminanceMax = unit(params[2], 1);
-        spec_gloss.specularTint = {unit(tint[0], 0), unit(tint[1], 0), unit(tint[2], 0)};
-        chain(spec_gloss, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT);
-      }
-    }
+    // Remix Plus's own material extensions (remix_plus_materials.h), each where
+    // the runtime reads it. None for OpenRemix.
+    remix_plus::MaterialChain plus_chain;
+    if (!openremix_) { remix_plus::fill_material(data, plus_support_, plus_chain); plus_chain.link(info); }
 #endif
     remixapi_MaterialHandle handle{};
     checked(api_.CreateMaterial(&info, &handle), "CreateMaterial");
@@ -950,6 +940,10 @@ private:
     std::vector<std::vector<remixapi_HardcodedVertex>> vertices;
     std::vector<std::vector<uint32_t>> indices;
     std::vector<remixapi_MeshInfoSurfaceTriangles> surfaces;
+#ifdef REMIX_PLUS_API
+    // The second texture coordinate set, for Remix Plus's detail layers.
+    remix_plus::MeshSecondaryTexcoords secondary;
+#endif
     uint64_t geometry_hash = 14695981039346656037ull;
     for (auto index : selection) {
       const auto& surface = prototype.at("surfaces").at(index);
@@ -963,7 +957,7 @@ private:
       indices.push_back(editor::read_buffer<uint32_t>(surface.at("indices")));
       if (indices.back().size() % 3) throw std::runtime_error("Mesh indices must form triangles");
       const auto& material = surface.at("material").get_ref<const std::string&>();
-      for (const auto* name : {"positions", "normals", "uvs", "colors", "indices"})
+      for (const auto* name : {"positions", "normals", "uvs", "uvs1", "colors", "indices"})
         if (surface.contains(name)) geometry_hash = hash_bytes(geometry_hash, surface.at(name).get_binary());
       geometry_hash = hash_bytes(geometry_hash, material);
       vertices.emplace_back(count);
@@ -985,10 +979,16 @@ private:
       info.indices_values = indices.back().data(); info.indices_count = indices.back().size();
       info.material = materials_.at(material);
       surfaces.push_back(info);
+#ifdef REMIX_PLUS_API
+      if (!openremix_) secondary.add(surface.contains("uvs1") ? editor::read_buffer<float>(surface.at("uvs1")) : std::vector<float>(), count);
+#endif
     }
     if (surfaces.empty()) return {};
     remixapi_MeshInfo info{}; info.sType = REMIXAPI_STRUCT_TYPE_MESH_INFO;
     info.hash = geometry_hash ? geometry_hash : 1; info.surfaces_values = surfaces.data(); info.surfaces_count = uint32_t(surfaces.size());
+#ifdef REMIX_PLUS_API
+    if (!openremix_) secondary.link(info, plus_support_);
+#endif
     remixapi_MeshHandle handle{};
     checked(api_.CreateMesh(&info, &handle), "CreateMesh"); meshes_.push_back(handle);
     return handle;
@@ -1082,6 +1082,9 @@ private:
     explicit operator bool() const { return create && update && destroy && draw; }
   } retained_api_;
   std::vector<uint64_t> retained_;
+  // What the runtime reads of Remix Plus's structs; empty for OpenRemix.
+  remix_plus::Support plus_support_;
+  remix_plus::OptionalOptions optional_options_;
 #endif
   Json effective_settings_;
   studio::RenderSettings requested_settings_;
@@ -1144,7 +1147,10 @@ int main() {
         else if (op == "lights") response["result"] = renderer.update_lights(request);
         else if (op == "camera") renderer.camera(request.at("camera"));
         else if (op == "preview_transform") response["result"] = renderer.preview_transform(request);
-        else if (op == "settings") renderer.settings(request.at("settings"));
+        else if (op == "settings") {
+          renderer.settings(request.at("settings"));
+          if (request.contains("optional")) response["result"] = renderer.optional_settings(request.at("optional"));
+        }
         else if (op == "render_settings") response["result"] = renderer.render_settings(request.at("settings"));
         else if (op == "frame") response["result"] = renderer.frame();
         else if (op == "inspect_buffers") { response["result"] = Json::array(); describe_buffers(request.value("data", Json()), response["result"]); }

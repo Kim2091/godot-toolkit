@@ -1,5 +1,7 @@
 #include "document.h"
 #include "usd_authoring.h"
+#include "logic.h"
+#include "usda_text.h"
 
 #include <chrono>
 #include <cmath>
@@ -144,11 +146,33 @@ std::string layer_text(const SdfLayerHandle& layer) {
   return text;
 }
 
+bool file_uses_crlf(const fs::path& path) {
+  if (path.extension() != ".usda") return false;
+  std::ifstream file(path, std::ios::binary);
+  std::string head(4096, '\0');
+  file.read(head.data(), std::streamsize(head.size()));
+  head.resize(size_t(file.gcount()));
+  return usda_uses_crlf(head);
+}
+
+void write_layer(const SdfLayerHandle& layer, const fs::path& path, bool crlf) {
+  if (!crlf || path.extension() != ".usda") {
+    if (!layer->Export(path.string())) throw std::runtime_error("Could not write " + path.string());
+    return;
+  }
+  std::string text;
+  if (!layer->ExportToString(&text)) throw std::runtime_error("Could not serialize " + path.string());
+  std::ofstream file(path, std::ios::binary | std::ios::trunc);
+  file << usda_line_ends(text, true);
+  file.close();
+  if (!file) throw std::runtime_error("Could not write " + path.string());
+}
+
 void atomic_save_layer(const SdfLayerHandle& layer) {
   fs::path path(layer->GetRealPath());
   if (path.empty()) throw std::runtime_error("Cannot save an anonymous layer");
   auto temp = path.parent_path() / (path.stem().string() + ".saving" + path.extension().string());
-  if (!layer->Export(temp.string())) throw std::runtime_error("Could not write " + temp.string());
+  write_layer(layer, temp, file_uses_crlf(path));
 #ifdef _WIN32
   // The replacement must work when the destination already exists on Windows.
   if (!MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
@@ -375,8 +399,6 @@ Json Document::describe() const {
     prims.push_back({{"path", prim.GetPath().GetString()}, {"name", prim.GetName().GetString()},
       {"type", prim.GetTypeName().GetString()}, {"active", prim.IsActive()},
       {"visible", !imageable || imageable.ComputeVisibility() != UsdGeomTokens->invisible}});
-    if (prim.GetTypeName() == TfToken("OmniGraph"))
-      warnings.push_back("Preserved without editing support: " + prim.GetPath().GetString());
   }
   // Each layer's parent: the layer whose sublayer list names it.
   std::map<std::string, std::string> parents;
@@ -399,7 +421,8 @@ Json Document::describe() const {
     {"captures", capture_list}, {"active_capture", active_capture}, {"capture_directory", capture_directory().generic_string()},
     {"revision", revision_}, {"up_axis", UsdGeomGetStageUpAxis(stage_).GetString()},
     {"meters_per_unit", UsdGeomGetStageMetersPerUnit(stage_)}, {"prims", prims},
-    {"layers", layers}, {"warnings", warnings}, {"can_undo", !undo_.empty()}, {"can_redo", !redo_.empty()}};
+    {"layers", layers}, {"warnings", warnings}, {"can_undo", !undo_.empty()}, {"can_redo", !redo_.empty()},
+    {"logic_graphs", logic::graph_paths(stage_)}};
 }
 
 Json Document::inspect(const std::string& path) const {
@@ -480,20 +503,21 @@ Json Document::inspect(const std::string& path) const {
   return result;
 }
 
-void Document::edit(const std::string& label, const std::function<void()>& operation, bool lights_only) {
+void Document::edit(const std::string& label, const std::function<void()>& operation, bool lights_only, bool logic_only) {
   require_stage();
-  edit_layer(label, edit_layer_, operation, lights_only);
+  edit_layer(label, edit_layer_, operation, lights_only, logic_only);
 }
 
-void Document::edit_layer(const std::string& label, const SdfLayerHandle& layer, const std::function<void()>& operation, bool lights_only) {
+void Document::edit_layer(const std::string& label, const SdfLayerHandle& layer, const std::function<void()>& operation, bool lights_only, bool logic_only) {
   if (!layer || is_capture(layer) || !layer->PermissionToEdit()) throw std::runtime_error("Layer is read-only");
   const auto before = layer_text(layer);
   try { operation(); }
   catch (...) { layer->ImportFromString(before); throw; }
   const auto after = layer_text(layer);
   if (before == after) return;
-  undo_.push_back({label, layer, before, after, lights_only});
+  undo_.push_back({label, layer, before, after, lights_only, logic_only});
   last_edit_lights_only_ = lights_only;
+  last_edit_logic_only_ = logic_only;
   redo_.clear();
   ++revision_;
 }
@@ -505,6 +529,7 @@ void Document::undo() {
   if (!entry.layer->ImportFromString(entry.before)) throw std::runtime_error("Could not undo USD edit");
   undo_.pop_back(); redo_.push_back(entry); ++revision_;
   last_edit_lights_only_ = entry.lights_only;
+  last_edit_logic_only_ = entry.logic_only;
   keep_edit_target();
 }
 void Document::redo() {
@@ -514,6 +539,7 @@ void Document::redo() {
   if (!entry.layer->ImportFromString(entry.after)) throw std::runtime_error("Could not redo USD edit");
   redo_.pop_back(); undo_.push_back(entry); ++revision_;
   last_edit_lights_only_ = entry.lights_only;
+  last_edit_logic_only_ = entry.logic_only;
   keep_edit_target();
 }
 
@@ -766,6 +792,7 @@ std::string Document::set_parent(const Json& request) {
     if (!SdfCopySpec(edit_layer_, old, edit_layer_, next)) throw std::runtime_error("Could not attach object");
     SdfBatchNamespaceEdit removal; removal.Add(SdfNamespaceEdit::Remove(old));
     if (!edit_layer_->Apply(removal)) throw std::runtime_error("Could not remove the previous attachment");
+    rewrite_logic_paths(next.GetString(), old.GetString());
   }
   auto xform = UsdGeomXformable(stage_->GetPrimAtPath(next));
   author_transform(xform, local, false);
@@ -978,6 +1005,23 @@ std::string Document::revert_mesh(const std::string& path) {
     }
     for (const auto& attachment : attachments)
       set_parent({{"path", attachment.ReplacePrefix(anchor, displayed).GetString()}, {"parent", displayed.GetString()}});
+    // Logic graphs authored inside the imported model move to the draw-call
+    // root, where they stay attached to the same replacement.
+    std::vector<SdfPath> graphs;
+    edit_layer_->Traverse(ref, [&](const SdfPath& spec_path) {
+      if (!spec_path.IsPrimPath() || spec_path == ref) return;
+      auto spec = edit_layer_->GetPrimAtPath(spec_path);
+      if (spec && spec->GetTypeName() == TfToken("OmniGraph")) graphs.push_back(spec_path);
+    });
+    std::sort(graphs.begin(), graphs.end());
+    SdfPath last_moved;
+    for (const auto& graph : graphs) {
+      if (!last_moved.IsEmpty() && graph.HasPrefix(last_moved)) continue;
+      const SdfPath next(unique_child(stage_, anchor.GetString(), graph.GetName()));
+      if (!SdfCopySpec(edit_layer_, graph, edit_layer_, next)) throw std::runtime_error("Could not keep logic graph " + graph.GetString());
+      rewrite_logic_paths(next.GetString(), graph.GetString());
+      last_moved = graph;
+    }
     SdfBatchNamespaceEdit removal; removal.Add(SdfNamespaceEdit::Remove(ref));
     if (!edit_layer_->Apply(removal)) throw std::runtime_error("Could not remove mesh replacement");
   }
@@ -1147,7 +1191,8 @@ void Document::export_mod(const fs::path& directory, bool link_assets) {
     });
     for (size_t i = 0; i < offsets.size(); ++i) snapshot->SetSubLayerOffset(offsets[i], i);
     auto package_root = temp / "mod.usda";
-    if (!snapshot->Export(package_root.string())) throw std::runtime_error("Could not create package root");
+    // Packaged layers keep the line ends of the files they come from.
+    write_layer(snapshot, package_root, file_uses_crlf(root->GetRealPath()));
     std::vector<SdfLayerRefPtr> layers;
     std::vector<std::string> asset_files, missing;
     const bool resolved = UsdUtilsComputeAllDependencies(SdfAssetPath(package_root.string()), &layers, &asset_files, &missing);
@@ -1233,7 +1278,7 @@ void Document::export_mod(const fs::path& directory, bool link_assets) {
       });
       const auto layer_offsets = layer->GetSubLayerOffsets();
       for (size_t i = 0; i < layer_offsets.size(); ++i) copy->SetSubLayerOffset(layer_offsets[i], i);
-      if (!copy->Export((temp / destination).string())) throw std::runtime_error("Failed to write packaged USD");
+      write_layer(copy, temp / destination, file_uses_crlf(source));
     }
     fs::rename(temp, fs::absolute(directory));
   } catch (...) { fs::remove_all(temp); throw; }
@@ -1299,13 +1344,15 @@ void Document::mutate(const Json& request, Json& result) {
     if (!spec || spec->GetSpecifier() != SdfSpecifierDef) throw std::runtime_error("Duplicate an authored asset rather than a capture instance");
     auto next = unique_child(stage_, path.GetParentPath().GetString(), path.GetName() + "_copy");
     if (!SdfCopySpec(edit_layer_, path, edit_layer_, SdfPath(next))) throw std::runtime_error("Could not duplicate asset");
+    rewrite_logic_paths(next, path.GetString());
     result["selection"] = display_path(next, context);
   } else if (op == "remap") {
     const auto from = required(request, "from"), to = required(request, "to");
     UsdUtilsModifyAssetPaths(edit_layer_, [&](const std::string& path) {
       return path.rfind(from, 0) == 0 ? to + path.substr(from.size()) : path;
     });
-  } else if (op == "batch") {
+  } else if (op.rfind("logic_", 0) == 0) logic_mutate(request, result);
+  else if (op == "batch") {
     for (const auto& command : request.at("commands")) mutate(command, result);
   } else throw std::runtime_error("Unknown edit command: " + op);
 }
@@ -1335,9 +1382,115 @@ Json Document::dispatch(const Json& request) {
   else if (op == "scene") return scene();
   else if (op == "lights") { require_stage(); return compose_lights(stage_, revision_); }
   else if (op == "ingest") return ingest(request);
-  else if (op != "describe") edit(request.value("label", op), [&] { mutate(request, result); }, is_light_edit(request));
+  else if (op == "logic_catalogue" || op == "logic_list" || op == "logic_describe" || op == "logic_validate" || op == "logic_copy")
+    return logic_query(request);
+  else if (op != "describe") {
+    std::function<bool(const Json&)> logic_edit = [&](const Json& command) {
+      const auto name = command.value("op", std::string());
+      if (name == "batch") return std::all_of(command.at("commands").begin(), command.at("commands").end(), logic_edit);
+      return name.rfind("logic_", 0) == 0;
+    };
+    const bool logic_only = logic_edit(request);
+    edit(request.value("label", op), [&] { mutate(request, result); }, !logic_only && is_light_edit(request), logic_only);
+  }
   result["document"] = describe();
-  result["scene_update"] = revision_ == before ? "none" : last_edit_lights_only_ ? "lights" : "full";
+  // "logic": only Remix Logic graphs changed, so the viewport has nothing to redraw.
+  result["scene_update"] = revision_ == before ? "none" : last_edit_logic_only_ ? "logic" : last_edit_lights_only_ ? "lights" : "full";
   return result;
+}
+
+const logic::Catalogue& Document::logic_catalogue() {
+  if (logic_catalogue_.empty()) {
+#ifdef EDITOR_LOGIC_CATALOGUE
+    const fs::path source(EDITOR_LOGIC_CATALOGUE);
+#else
+    const fs::path source;
+#endif
+    if (source.empty() || !fs::exists(source)) throw std::runtime_error("No Remix Logic catalogue: choose one with logic_catalogue {path}");
+    if (fs::is_directory(source)) logic_catalogue_ = logic::Catalogue::from_folder(source);
+    else {
+      std::ifstream input(source);
+      logic_catalogue_ = logic::Catalogue::from_json(Json::parse(input));
+    }
+    logic_catalogue_.source = source.generic_string();
+  }
+  return logic_catalogue_;
+}
+
+Json Document::logic_query(const Json& request) {
+  const auto op = required(request, "op");
+  if (op == "logic_catalogue") {
+    // A path switches the catalogue: the .ogn folder of a runtime checkout, or the
+    // catalogue JSON a runtime build writes.
+    if (request.contains("path")) {
+      const fs::path source(required(request, "path"));
+      logic::Catalogue next;
+      if (fs::is_directory(source)) next = logic::Catalogue::from_folder(source);
+      else if (fs::exists(source)) { std::ifstream input(source); next = logic::Catalogue::from_json(Json::parse(input)); }
+      else throw std::runtime_error("No catalogue at " + source.generic_string());
+      if (next.empty()) throw std::runtime_error("No Remix Logic components in " + source.generic_string());
+      next.source = source.generic_string();
+      logic_catalogue_ = std::move(next);
+    }
+    return logic_catalogue().json();
+  }
+  require_stage();
+  if (op == "logic_list") {
+    Json graphs = Json::array();
+    for (const auto& path : logic::graph_paths(stage_)) {
+      const auto graph = logic::read_graph(stage_->GetPrimAtPath(SdfPath(path)));
+      Json entry{{"path", path}, {"anchor", graph.anchor}, {"global", graph.global}, {"nodes", graph.nodes.size()}};
+      if (request.value("problems", false)) {
+        const auto analysis = logic::analyze(graph, logic_catalogue());
+        entry["errors"] = std::count_if(analysis.problems.begin(), analysis.problems.end(), [](const logic::Problem& p) { return p.severity == "error"; });
+        entry["warnings"] = std::count_if(analysis.problems.begin(), analysis.problems.end(), [](const logic::Problem& p) { return p.severity == "warning"; });
+      }
+      graphs.push_back(entry);
+    }
+    return {{"graphs", graphs}};
+  }
+  const auto path = required(request, "graph");
+  auto prim = stage_->GetPrimAtPath(SdfPath(path));
+  if (!prim || !prim.IsActive() || prim.GetTypeName() != TfToken("OmniGraph")) throw std::runtime_error("No logic graph at " + path);
+  if (op == "logic_copy") return logic::copy_nodes(stage_, path, request.at("nodes"));
+  const auto graph = logic::read_graph(prim);
+  if (op == "logic_describe") return logic::describe(graph, logic_catalogue());
+  Json problems = Json::array();
+  for (const auto& problem : logic::analyze(graph, logic_catalogue()).problems) problems.push_back(problem.json());
+  return {{"graph", path}, {"problems", problems}};
+}
+
+void Document::logic_mutate(const Json& request, Json& result) {
+  const auto op = required(request, "op");
+  const auto graph = op == "logic_create" ? std::string() : required(request, "graph");
+  if (op == "logic_create") {
+    // A graph goes under the selected prim when that is a replacement root or
+    // inside one, else under the root of the selected instance's draw call
+    // (/RootNode/meshes/mesh_<hash>); a global one under /RootNode/logic.
+    std::string parent = logic::global_root;
+    if (!request.value("global", false)) {
+      parent = required(request, "parent");
+      if (logic::replacement_root(parent + "/graph").empty() || !stage_->GetPrimAtPath(SdfPath(parent))) parent = anchor_for(parent);
+    }
+    result["graph"] = logic::create_graph(stage_, parent, request.value("name", std::string()));
+  } else if (op == "logic_delete") logic::remove_prim(stage_, edit_layer_, graph);
+  else if (op == "logic_add_node")
+    result["node"] = logic::add_node(stage_, logic_catalogue(), graph, required(request, "type"), request.value("name", std::string()), request.value("position", Json()));
+  else if (op == "logic_remove_nodes") logic::remove_nodes(stage_, edit_layer_, graph, request.at("nodes"));
+  else if (op == "logic_set_value")
+    logic::set_value(stage_, edit_layer_, logic_catalogue(), graph, required(request, "node"), required(request, "port"), request.value("value", Json()));
+  else if (op == "logic_connect")
+    logic::connect(stage_, logic_catalogue(), graph, required(request, "node"), required(request, "port"), required(request, "source"), required(request, "source_port"));
+  else if (op == "logic_disconnect") logic::disconnect(stage_, graph, required(request, "node"), required(request, "port"));
+  else if (op == "logic_move") logic::move_nodes(stage_, graph, request.at("positions"));
+  else if (op == "logic_frame") result["node"] = logic::set_frame(stage_, graph, request);
+  else if (op == "logic_duplicate" || op == "logic_paste") {
+    const auto clipboard = op == "logic_paste" ? request.at("clipboard") : logic::copy_nodes(stage_, graph, request.at("nodes"));
+    result["nodes"] = logic::paste_nodes(stage_, logic_catalogue(), graph, clipboard, request.value("offset", op == "logic_duplicate" ? Json::array({40, 40}) : Json()));
+  } else throw std::runtime_error("Unknown logic command: " + op);
+}
+
+void Document::rewrite_logic_paths(const std::string& to, const std::string& from) {
+  logic::rewrite_paths(edit_layer_, to, from);
 }
 }
