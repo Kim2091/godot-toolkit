@@ -77,31 +77,17 @@ Json fields_for(const UsdPrim& selected) {
     field["api_only"] = true;
     return field;
   };
-  // Remix Plus inputs that only its integration line reads so far (the OpenPBR
-  // coat beyond weight and roughness, fuzz, the film IOR), checked on dxvk-remix
-  // tmp/20261208-int-batch @ d0628cd4, rtx_material_data.h. They reach the dev
-  // line with the later steps of the energy-conserving BSDF port, whose names are
-  // not final; the viewport does not send them: "upcoming" says so, and the
-  // inspector dims them. Authored values are kept either way.
-  auto upcoming = [&](Json& field, const std::string& tooltip) -> Json& {
+  // The energy-conserving BSDF's OpenPBR inputs, as Remix Plus dev @ 1ee4a2c reads
+  // them from a mod (rtx_material_data.h, LIST_OPAQUE_MATERIAL_CONSTANTS and
+  // LIST_OPAQUE_MATERIAL_TEXTURES; documentation/EnergyConservingBsdfGuide.md):
+  // names, USD types, ranges and defaults below are dev's. The runtime reads the
+  // constants with UncheckedGet, so the types must match exactly. They act only
+  // where that BSDF shades the material: its mode
+  // (rtx.opaqueMaterial.energyConservingBsdf.mode) is Legacy by default.
+  auto openpbr = [&](Json& field, const std::string& tooltip) -> Json& {
     remix_plus(field);
-    field["upcoming"] = true;
     field["previewed"] = false;
-    field["tooltip"] = tooltip + " Remix Plus (upcoming): only its integration line reads it so far, not its dev line; the viewport does not show it.";
-    return field;
-  };
-  // The energy-conserving BSDF's opt-in and OpenPBR base inputs, as its port to the
-  // dev line reads them (dxvk-remix 254ab22c, "per-material opt-in and OpenPBR base
-  // inputs (USD)", a draft pull request, not on dev yet): names, types, ranges and
-  // defaults below are that commit's LIST_OPAQUE_MATERIAL_CONSTANTS. They do
-  // something only in a Remix Plus build that has the BSDF; the viewport does not
-  // send them.
-  auto needs_bsdf = [&](Json& field, const std::string& tooltip) -> Json& {
-    remix_plus(field);
-    field["needs_bsdf"] = true;
-    field["previewed"] = false;
-    field["tooltip"] = tooltip + " Remix Plus with the energy-conserving BSDF only: it is in review, not in Remix Plus's dev builds yet."
-                                 " The viewport does not show it.";
+    field["tooltip"] = tooltip + " Remix Plus: applies only where its energy-conserving BSDF shades the material (see BSDF Model).";
     return field;
   };
   if (UsdGeomImageable(selected)) {
@@ -292,9 +278,9 @@ Json fields_for(const UsdPrim& selected) {
     thickness["tooltip"] = "Film thickness in nanometres. 200–600 gives vivid colours; thicker films fade to pastel.";
     if (glass) thickness["openremix"] = true;
     if (!glass) {
-      auto& ior = upcoming(add("inputs:thin_film_ior", "Film Index of Refraction (OpenPBR)", "Iridescence", "float", 1.5f, 1, 3),
-        "The film's index of refraction, for the energy-conserving BSDF's thin film. Authoring it makes the material count as OpenPBR in mode All,"
-        " which also switches its diffuse to the base diffuse roughness. OpenRemix's own film IOR is the row below.");
+      auto& ior = openpbr(add("inputs:thin_film_ior", "Film Index of Refraction (OpenPBR)", "Iridescence", "float", 1.5f, 1, 3),
+        "The film's index of refraction. A film whose index matches the base's shows no colour: set it (2.0, say) for a visible film on a"
+        " non-metal. OpenRemix's own film IOR is the row below.");
       ior["enabled_by"] = "inputs:enable_thin_film";
     }
     auto openremix = [&](const char* name, const char* label, const char* type, Json fallback,
@@ -392,7 +378,7 @@ Json fields_for(const UsdPrim& selected) {
     auto& diffuse_layer = toggle("inputs:use_diffuse_layer", "Use Diffuse Layer", "Volume");
     diffuse_layer["tooltip"] = "Scatters light passing through, like frosted plastic, using the transmittance texture as its color. Not shown by OpenRemix's path tracer yet.";
     diffuse_layer["runtimes"] = Json::array({"remix", "remix_plus"});
-    // Only the stock runtime (the gmod pin) reads it; Remix Plus's dev and int lines do not.
+    // Only the stock runtime (the gmod pin) reads it; Remix Plus (dev @ 1ee4a2c) does not.
     auto& transmission_mask = toggle("inputs:enable_transmission_mask", "Enable Transmission Mask", "Volume");
     transmission_mask["tooltip"] = "Use the transmittance texture's alpha as a mask: where it is zero the surface is opaque. Remix (the stock runtime) only; Remix Plus and OpenRemix ignore it.";
     transmission_mask["runtimes"] = Json::array({"remix"});
@@ -465,47 +451,58 @@ Json fields_for(const UsdPrim& selected) {
     ["tooltip"] = std::string("How far the albedo turns to the pearlescent colour at grazing angles. 0 turns it off.") + coat_note;
   remix_plus(add("inputs:pearlescent_exponent", "Pearlescent Falloff", "Clear Coat", "float", 3.f, 0.1, 32), "clear_coat")
     ["tooltip"] = std::string("Higher keeps the tint nearer the silhouette.") + coat_note;
-  // The energy-conserving BSDF's coat beyond weight and roughness (int line).
-  constexpr const char* coat_only = "Applies where the energy-conserving BSDF shades the material.";
-  upcoming(add("inputs:clear_coat_color", "Clear Coat Color", "Clear Coat", "color3f", {1, 1, 1}, 0, 1, "color"),
-    std::string("Tints the base seen through the coat. ") + coat_only);
-  upcoming(add("inputs:clear_coat_ior", "Clear Coat Index of Refraction", "Clear Coat", "float", 1.6f, 1, 3),
-    std::string("The coat's index of refraction: 1.5 is lacquer. The runtime's default is 1.6 today and may become 1.5. ") + coat_only);
-  upcoming(add("inputs:clear_coat_darkening", "Clear Coat Darkening", "Clear Coat", "float", 1.f, 0, 1),
-    std::string("How much the coat darkens and saturates the base, as a wet or varnished surface does. The runtime's default is 1 today and may become 0. ") + coat_only);
-  upcoming(texture("inputs:clear_coat_weight_texture", "Clear Coat Weight Map", "Clear Coat"),
-    std::string("Multiplies the coat weight, from one channel of the map. ") + coat_only);
-  auto& coat_channel = add("inputs:clear_coat_weight_texture_channel", "Clear Coat Weight Map Channel", "Clear Coat", "int", 0);
-  choices(coat_channel, {0, 1, 2, 3}, {"Red", "Green", "Blue", "Alpha"});
-  upcoming(coat_channel, std::string("The channel of the coat weight map to read. ") + coat_only);
-  upcoming(add("inputs:clear_coat_roughness_ramp_min", "Coat From Roughness: Full Below", "Clear Coat", "float", 0.f, 0, 1),
-    std::string("A coat that follows the base's roughness map: full where the base is at most this rough, none from the value below. "
-                "Equal values (both 0 by default) turn the ramp off. ") + coat_only);
-  upcoming(add("inputs:clear_coat_roughness_ramp_max", "Coat From Roughness: None Above", "Clear Coat", "float", 0.f, 0, 1),
-    std::string("Where the coat from the base's roughness has faded out. ") + coat_only);
-  // The energy-conserving BSDF: its opt-in and OpenPBR base inputs as its dev port
-  // reads them (needs_bsdf), then fuzz, which only the int line reads so far.
+  // The energy-conserving BSDF's OpenPBR coat, for a material with a clear coat.
+  // The legacy coat ignores these. Dev's defaults (1.5, 0) give the coat of the
+  // clear coat inputs alone, not OpenPBR's (1.6, 1).
+  {
+    const auto coat = [&](Json& field, const std::string& tooltip) -> Json& {
+      openpbr(field, tooltip + " Needs a clear coat (Clear Coat Weight above 0).");
+      field["enabled_by"] = "inputs:clear_coat_weight";
+      return field;
+    };
+    coat(add("inputs:clear_coat_color", "Clear Coat Color", "Clear Coat", "color3f", {1, 1, 1}, 0, 1, "color"),
+      "Tints the light that passes through the coat, as a coloured varnish does.");
+    coat(add("inputs:clear_coat_ior", "Clear Coat Index of Refraction", "Clear Coat", "float", 1.5f, 1, 3),
+      "The coat's index of refraction: higher gives a stronger coat reflection. 1.5 is lacquer.");
+    coat(add("inputs:clear_coat_darkening", "Clear Coat Darkening", "Clear Coat", "float", 0.f, 0, 1),
+      "How much light bouncing inside the coat darkens and saturates the base, as on a wet or varnished surface. "
+      "1 is physically based, 0 keeps the base colour.");
+    coat(texture("inputs:clear_coat_weight_texture", "Clear Coat Weight Map", "Clear Coat"),
+      "Multiplies the coat weight per pixel, from one channel of the map, for worn or partly coated surfaces. Read as linear data.");
+    auto& coat_channel = add("inputs:clear_coat_weight_texture_channel", "Clear Coat Weight Map Channel", "Clear Coat", "int", 0);
+    choices(coat_channel, {0, 1, 2, 3}, {"Red", "Green", "Blue", "Alpha"});
+    coat(coat_channel, "The channel of the coat weight map to read.");
+    coat(add("inputs:clear_coat_roughness_ramp_min", "Coat From Roughness: Full Below", "Clear Coat", "float", 0.f, 0, 1),
+      "Removes the coat where the base is rough: the coat is full where the base is at most this rough and gone from the value below. "
+      "Off while this is not below that (both 0 by default).");
+    coat(add("inputs:clear_coat_roughness_ramp_max", "Coat From Roughness: None Above", "Clear Coat", "float", 0.f, 0, 1),
+      "Where the coat from the base's roughness has faded out.");
+  }
+  // The energy-conserving BSDF: its per-material opt-in, its OpenPBR base inputs and fuzz.
   {
     auto& model = add("inputs:bsdf_model", "BSDF Model", "Energy-conserving BSDF", "int", 0);
     choices(model, {0, 1}, {"Runtime's choice", "Energy-conserving (opt in)"});
-    needs_bsdf(model, "Opts the material in to the energy-conserving BSDF, which keeps rough materials from losing or gaining light. "
-                      "Acts when the runtime's rtx.opaqueMaterial.energyConservingBsdf.mode is 'Opt-in materials only' (1); "
-                      "at 'All opaque materials' (2) every opaque material uses it, and at 'Legacy' (0) none does.");
-    constexpr const char* bsdf_only = "Applies only where the energy-conserving BSDF shades the material.";
-    needs_bsdf(add("inputs:base_diffuse_roughness", "Diffuse Roughness", "Energy-conserving BSDF", "float", 0.f, 0, 1),
-      std::string("The diffuse lobe's roughness (energy-preserving Oren-Nayar): 0 is Lambert, higher flattens it, like clay or dust. ") + bsdf_only);
-    needs_bsdf(add("inputs:specular_weight", "Specular Weight", "Energy-conserving BSDF", "float", 1.f, 0, 1),
-      std::string("Scales the dielectric reflection: F0 = weight * color * ((IOR - 1) / (IOR + 1))^2, 0.04 with the defaults. ") + bsdf_only);
-    needs_bsdf(add("inputs:specular_color", "Specular Color", "Energy-conserving BSDF", "color3f", {1, 1, 1}, 0, 1, "color"),
-      std::string("Tints the dielectric reflection. ") + bsdf_only);
-    needs_bsdf(add("inputs:specular_ior", "Specular Index of Refraction", "Energy-conserving BSDF", "float", 1.5f, 1, 3),
-      std::string("The dielectric's index of refraction: 1.5 gives F0 0.04, 1.33 water, 2.4 diamond. ") + bsdf_only);
-    upcoming(add("inputs:fuzz_weight", "Fuzz Weight", "Fuzz", "float", 0.f, 0, 1),
-      std::string("A sheen of fibres over the coat and base, for cloth, velvet and dust. 0 turns it off. ") + bsdf_only);
-    upcoming(add("inputs:fuzz_color", "Fuzz Color", "Fuzz", "color3f", {1, 1, 1}, 0, 1, "color"),
-      std::string("The fibres' colour (linear). ") + bsdf_only);
-    upcoming(add("inputs:fuzz_roughness", "Fuzz Roughness", "Fuzz", "float", 0.5f, 0, 1),
-      std::string("Low keeps the sheen at the silhouette; high spreads it. ") + bsdf_only);
+    remix_plus(model)["previewed"] = false;
+    model["tooltip"] = "Opts the material in to Remix Plus's energy-conserving BSDF, which keeps rough materials from losing or gaining light "
+                       "and adds the OpenPBR inputs of this group, the coat's extra inputs and fuzz. The runtime's "
+                       "rtx.opaqueMaterial.energyConservingBsdf.mode decides: at 'Legacy' (0, the default) no material uses it, at "
+                       "'Opt-in materials only' (1) only materials that opt in here, at 'All opaque materials' (2) every opaque material. "
+                       "A mod whose materials opt in sets mode 1 in its rtx.conf.";
+    openpbr(add("inputs:base_diffuse_roughness", "Diffuse Roughness", "Energy-conserving BSDF", "float", 0.f, 0, 1),
+      "The diffuse lobe's roughness: 0 is Lambert, higher flattens rough surfaces toward the light, like dry clay, concrete or dust.");
+    openpbr(add("inputs:specular_weight", "Specular Weight", "Energy-conserving BSDF", "float", 1.f, 0, 1),
+      "Scales the non-metal reflection: F0 = weight * color * ((IOR - 1) / (IOR + 1))^2, 0.04 with the defaults.");
+    openpbr(add("inputs:specular_color", "Specular Color", "Energy-conserving BSDF", "color3f", {1, 1, 1}, 0, 1, "color"),
+      "Tints the non-metal reflection. On a material that can be metal, a colour other than white also tints its metal reflection "
+      "toward grazing angles (the F82 tint), as gold and copper do.");
+    openpbr(add("inputs:specular_ior", "Specular Index of Refraction", "Energy-conserving BSDF", "float", 1.5f, 1, 3),
+      "The non-metal's index of refraction: 1.5 gives F0 0.04, 1.33 water, 2.4 diamond.");
+    openpbr(add("inputs:fuzz_weight", "Fuzz Weight", "Fuzz", "float", 0.f, 0, 1),
+      "A sheen of fibres over the coat and base, for cloth, velvet, felt and dust. 0 turns it off.");
+    openpbr(add("inputs:fuzz_color", "Fuzz Color", "Fuzz", "color3f", {1, 1, 1}, 0, 1, "color"),
+      "The sheen's colour (linear).")["enabled_by"] = "inputs:fuzz_weight";
+    openpbr(add("inputs:fuzz_roughness", "Fuzz Roughness", "Fuzz", "float", 0.5f, 0, 1),
+      "Low keeps the sheen to a thin rim at grazing angles; high spreads it.")["enabled_by"] = "inputs:fuzz_weight";
   }
   // Dielectric F0 (API 1.10) and specular occlusion (API 1.11): Remix Plus dev
   // (f65f308e) reads all four from a mod's opaque material (LIST_OPAQUE_MATERIAL_CONSTANTS),
@@ -706,7 +703,7 @@ Json fields_for(const UsdPrim& selected) {
   };
   thin(use_distance, "Measurement Distance", "float", 0.f, 0, 16,
     "The layer's thickness, for leaves, paper and cloth: light from behind passes through. At or below 0.05 it is Lambert transmission; "
-    "where Remix Plus's energy-conserving BSDF shades it (upcoming), thin-walled transmission coloured by the single scattering albedo and its map "
+    "where Remix Plus's energy-conserving BSDF shades it, thin-walled transmission coloured by the single scattering albedo and its map "
     "(use the albedo map there to follow the leaf's colour). Zero turns it off.");
   thin("inputs:subsurface_thickness_texture", "Measurement Distance Map", "asset", "", 0, 1, "Replaces the measurement distance, per pixel.", "texture");
   thin("inputs:subsurface_single_scattering_albedo", "Single Scattering Albedo", "color3f", {0.5, 0.5, 0.5}, 0, 1,

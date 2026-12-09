@@ -1,7 +1,7 @@
-// Remix Plus features beyond the earlier branches: the second texture
-// coordinate set on meshes (imported, read from captures, kept through save and
-// packaging), the detail layers that read it, sky-lit particles, light gobos and
-// the integration line's material inputs. Each is authorable, reaches the scene
+// Remix Plus features: the second texture coordinate set on meshes (imported,
+// read from captures, kept through save and packaging), the detail layers that
+// read it, sky-lit particles, light gobos and the energy-conserving BSDF's
+// material inputs. Each is authorable, reaches the scene
 // JSON the viewport submits only once authored, and survives save, reopen and
 // packaging.
 #include "document.h"
@@ -233,37 +233,41 @@ int main() {
     set(doc, shader, "inputs:sky_lit_particle", true);
     check(captured_material(doc.scene())["remix_plus"]["sky_lit_particle"] == true, "Sky-lit particles reach the viewport");
 
-    // 5. The energy-conserving BSDF's opt-in and base inputs (its draft dev port,
-    // dxvk-remix 254ab22c), the integration line's other inputs, and dev's
-    // dielectric specular and specular occlusion: authorable, labelled, and the
-    // viewport's material does not change.
+    // 5. The energy-conserving BSDF's opt-in and OpenPBR inputs, and dielectric
+    // specular and specular occlusion, all as Remix Plus dev @ 1ee4a2c reads
+    // them: authorable, labelled, and the viewport's material does not change.
     {
       const auto before = captured_material(doc.scene());
-      for (const char* name : {"inputs:bsdf_model", "inputs:base_diffuse_roughness", "inputs:specular_weight", "inputs:specular_color",
-                               "inputs:specular_ior"}) {
+      const char* openpbr_inputs[] = {"inputs:bsdf_model", "inputs:base_diffuse_roughness", "inputs:specular_weight", "inputs:specular_color",
+                                      "inputs:specular_ior", "inputs:clear_coat_color", "inputs:clear_coat_ior", "inputs:clear_coat_darkening",
+                                      "inputs:clear_coat_weight_texture", "inputs:clear_coat_weight_texture_channel",
+                                      "inputs:clear_coat_roughness_ramp_min", "inputs:clear_coat_roughness_ramp_max", "inputs:fuzz_weight",
+                                      "inputs:fuzz_color", "inputs:fuzz_roughness", "inputs:thin_film_ior"};
+      for (const char* name : openpbr_inputs) {
         const auto f = field(doc, shader, name);
-        check(!f.is_null() && !f.contains("upcoming") && f["needs_bsdf"] == true && f["previewed"] == false &&
-                f["runtimes"] == Json::array({"remix_plus"}) &&
-                f["tooltip"].get<std::string>().find("energy-conserving BSDF only") != std::string::npos,
-              std::string(name) + " needs Remix Plus with the energy-conserving BSDF");
+        check(!f.is_null() && !f.contains("upcoming") && !f.contains("needs_bsdf") && !f.contains("api_only") && f["previewed"] == false &&
+                f["runtimes"] == Json::array({"remix_plus"}) && f["tooltip"].get<std::string>().find("energy-conserving BSDF") != std::string::npos,
+              std::string(name) + " is a Remix Plus input of the energy-conserving BSDF");
       }
-      // 254ab22c's LIST_OPAQUE_MATERIAL_CONSTANTS: types, ranges and defaults.
+      // Dev's LIST_OPAQUE_MATERIAL_CONSTANTS: types, ranges and defaults.
       for (const auto& [name, type, minimum, maximum, fallback] : std::vector<std::tuple<const char*, const char*, double, double, Json>>{
              {"inputs:bsdf_model", "int", 0, 1, 0}, {"inputs:specular_weight", "float", 0, 1, 1.f},
              {"inputs:specular_color", "color3f", 0, 1, Json::array({1, 1, 1})}, {"inputs:specular_ior", "float", 1, 3, 1.5f},
-             {"inputs:base_diffuse_roughness", "float", 0, 1, 0.f}}) {
+             {"inputs:base_diffuse_roughness", "float", 0, 1, 0.f}, {"inputs:clear_coat_color", "color3f", 0, 1, Json::array({1, 1, 1})},
+             {"inputs:clear_coat_ior", "float", 1, 3, 1.5f}, {"inputs:clear_coat_darkening", "float", 0, 1, 0.f},
+             {"inputs:clear_coat_weight_texture_channel", "int", 0, 3, 0}, {"inputs:clear_coat_roughness_ramp_min", "float", 0, 1, 0.f},
+             {"inputs:clear_coat_roughness_ramp_max", "float", 0, 1, 0.f}, {"inputs:fuzz_weight", "float", 0, 1, 0.f},
+             {"inputs:fuzz_color", "color3f", 0, 1, Json::array({1, 1, 1})}, {"inputs:fuzz_roughness", "float", 0, 1, 0.5f},
+             {"inputs:thin_film_ior", "float", 1, 3, 1.5f}}) {
         const auto f = field(doc, shader, name);
         check(f["type"] == type && f["default"] == fallback && (f["control"] == "choice" || (f["min"] == minimum && f["max"] == maximum)),
               std::string(name) + " has the runtime's type, range and default");
       }
-      for (const char* name : {"inputs:clear_coat_color", "inputs:clear_coat_ior", "inputs:clear_coat_darkening",
-                               "inputs:clear_coat_weight_texture", "inputs:clear_coat_weight_texture_channel", "inputs:clear_coat_roughness_ramp_min",
-                               "inputs:clear_coat_roughness_ramp_max", "inputs:fuzz_weight", "inputs:fuzz_color", "inputs:fuzz_roughness"}) {
-        const auto f = field(doc, shader, name);
-        check(!f.is_null() && f["upcoming"] == true && f["previewed"] == false && f["runtimes"] == Json::array({"remix_plus"}) &&
-                f["tooltip"].get<std::string>().find("Remix Plus (upcoming)") != std::string::npos,
-              std::string(name) + " is offered as an upcoming Remix Plus input");
-      }
+      check(field(doc, shader, "inputs:clear_coat_weight_texture")["type"] == "asset", "The coat weight map is a texture");
+      check(field(doc, shader, "inputs:clear_coat_weight_texture_channel")["choices"] == Json::array({0, 1, 2, 3}) &&
+              field(doc, shader, "inputs:bsdf_model")["choices"] == Json::array({0, 1}), "Channel and opt-in are choices");
+      check(field(doc, shader, "inputs:specular_color")["tooltip"].get<std::string>().find("F82") != std::string::npos,
+            "Specular Color describes the metal tint");
       // Dev reads dielectric specular and specular occlusion from a mod (behind
       // runtime options); the viewport does not show them.
       for (const char* name : {"inputs:dielectric_specular", "inputs:dielectric_specular_direct_only", "inputs:specular_occlusion_constant",
@@ -276,10 +280,6 @@ int main() {
       check(field(doc, shader, "inputs:dielectric_specular")["default"] == Json::array({0, 0, 0}) &&
               field(doc, shader, "inputs:specular_occlusion_constant")["default"] == 1.f && field(doc, shader, "inputs:specular_occlusion_strength")["max"] == 1,
             "Dielectric specular and specular occlusion take dev's ranges and defaults");
-      check(field(doc, shader, "inputs:thin_film_ior").is_null() || field(doc, shader, "inputs:thin_film_ior")["upcoming"] == true, "The film IOR is upcoming");
-      check(field(doc, shader, "inputs:bsdf_model")["choices"] == Json::array({0, 1}) && field(doc, shader, "inputs:clear_coat_ior")["default"] == 1.6f &&
-              field(doc, shader, "inputs:fuzz_roughness")["default"] == 0.5f && field(doc, shader, "inputs:specular_ior")["max"] == 3,
-            "Upcoming inputs take the integration line's ranges and defaults");
       set(doc, shader, "inputs:bsdf_model", 1);
       set(doc, shader, "inputs:fuzz_weight", 0.6);
       set(doc, shader, "inputs:fuzz_color", Json::array({0.2, 0.3, 0.9}));
@@ -289,7 +289,7 @@ int main() {
       set(doc, shader, "inputs:specular_color", Json::array({0.9, 0.8, 0.7}));
       set(doc, shader, "inputs:dielectric_specular_direct_only", true);
       check(refused([&] { set(doc, shader, "inputs:bsdf_model", 2); }), "bsdf_model takes 0 or 1");
-      check(captured_material(doc.scene()) == before, "Upcoming inputs leave the viewport's material unchanged");
+      check(captured_material(doc.scene()) == before, "Inputs the viewport does not send leave its material unchanged");
       check(field(doc, shader, "inputs:bsdf_model")["value"] == 1 && field(doc, shader, "inputs:bsdf_model")["overridden"] == true,
             "bsdf_model lands in the edit layer");
     }
@@ -356,6 +356,6 @@ int main() {
     return 1;
   }
   fs::remove_all(root);
-  std::cout << "Remix Plus feature coverage: second UV set, detail layers, sky-lit particles, gobos and upcoming inputs\n";
+  std::cout << "Remix Plus feature coverage: second UV set, detail layers, sky-lit particles, gobos and energy-conserving BSDF inputs\n";
   return 0;
 }
