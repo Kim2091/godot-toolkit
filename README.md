@@ -38,7 +38,10 @@ the same.
 | Energy-conserving BSDF and OpenPBR inputs (upcoming) | `inputs:bsdf_model`, `inputs:base_diffuse_roughness`, `inputs:specular_weight/_color/_ior`, `inputs:clear_coat_color/_ior/_darkening/_weight_texture/_weight_texture_channel/_roughness_ramp_min/_max`, `inputs:fuzz_weight/_color/_roughness`, `inputs:thin_film_ior` | Not shown | Int only. Marked "Remix Plus (upcoming)" and dimmed; names and some defaults (`clear_coat_ior` 1.6, `clear_coat_darkening` 1) may still change |
 | Dielectric specular and specular occlusion (upcoming) | `inputs:dielectric_specular`, `inputs:dielectric_specular_direct_only`, `inputs:specular_occlusion_constant/_strength` | Not shown | Int only, as above |
 
-The Remix Logic catalogue (`app/logic/catalogue`) is the dev batch's, with all 1671 options. Runtime options of the int line (the BSDF modes, specular
+The Remix Logic catalogue (`app/logic/catalogue`) is the dev batch's, with all 1671 options. In the Logic tab, an
+Rtx Option component's option name completes from the options of its type (a write leaves out those the runtime
+refuses to write), and a Game Value component's key from the keys of its type: type words of the name, pick from the
+list. Runtime options of the int line (the BSDF modes, specular
 occlusion, wetness) are not in it: the int line writes no catalogue.
 
 The worker builds against the headers of either Remix Plus line. Its texture transform, clear coat and sprite sheet

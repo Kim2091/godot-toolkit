@@ -20,6 +20,10 @@ var selection_provider: Callable = func(): return ""
 var graph_path := ""
 var described: Dictionary = {}
 var catalogue: Array = []
+# The runtime's RTX options and game value keys (remix-logic-catalogue.json),
+# for completing option names and keys.
+var options: Array = []
+var game_values: Array = []
 var clipboard: Dictionary = {}
 var graphs: OptionButton
 var graph: GraphEdit
@@ -104,7 +108,10 @@ func _query(data: Dictionary) -> Dictionary:
 func document_changed(state: Dictionary) -> void:
 	var paths: Array = state.get("logic_graphs", [])
 	if catalogue.is_empty() and state.get("open", false):
-		catalogue = _query({"op": "logic_catalogue"}).get("components", [])
+		var loaded := _query({"op": "logic_catalogue"})
+		catalogue = loaded.get("components", [])
+		options = loaded.get("options", [])
+		game_values = loaded.get("game_values", [])
 		palette.components = catalogue
 	rebuilding = true
 	graphs.clear()
@@ -157,6 +164,7 @@ func _rebuild() -> void:
 		graph.add_child(frame)
 	for item in described.get("nodes", []):
 		var element := LogicNode.new()
+		element.completions = completions_for(item)
 		element.setup(item)
 		element.value_changed.connect(func(port: String, value: Variant):
 			_run({"op": "logic_set_value", "graph": graph_path, "node": element.name, "port": port, "value": value}))
@@ -193,6 +201,41 @@ func _rebuild() -> void:
 		problems.set_item_metadata(index, String(problem.node))
 		problems.set_item_custom_fg_color(index, {"error": Color("e06c75"), "warning": Color("e5c07b")}.get(String(problem.severity), Color("abb2bf")))
 	rebuilding = false
+
+# The option types each Rtx Option component reads or writes, by its type's suffix.
+const OPTION_TYPES := {"Bool": ["bool"], "Number": ["float", "int"], "Vector2": ["float2"], "Vector3": ["float3"],
+	"Color3": ["float3"], "Color4": ["float4"]}
+# Game value key types by a Game Value component's suffix ("*" and "logic.*" are
+# patterns the runtime reads any key under).
+const GAME_VALUE_TYPES := {"Bool": ["bool"], "Number": ["number"], "String": ["text"]}
+
+# What an input of a node completes from: an Rtx Option component's optionName
+# from the options of its type (a write leaves out those the runtime refuses to
+# write), a Game Value component's key from the keys of its type.
+func completions_for(item: Dictionary) -> Dictionary:
+	var type := String(item.get("type", "")).trim_prefix("lightspeed.trex.logic.")
+	var result := {}
+	for prefix in ["RtxOptionRead", "RtxOptionWrite"]:
+		if type.begins_with(prefix) and OPTION_TYPES.has(type.trim_prefix(prefix)):
+			var wanted: Array = OPTION_TYPES[type.trim_prefix(prefix)]
+			var entries: Array = []
+			for option in options:
+				if not String(option.get("type", "")) in wanted:
+					continue
+				if prefix == "RtxOptionWrite" and String(option.get("write_class", "")) == "refused":
+					continue
+				entries.append({"text": String(option.name), "detail": "%s (%s, default %s; %s)\n%s" % [option.name, option.type,
+					str(option.get("default", "")), String(option.get("write_class", "")), String(option.get("description", ""))]})
+			result["inputs:optionName"] = entries
+	for prefix in ["GameValueRead", "GameValueWrite"]:
+		if type.begins_with(prefix) and GAME_VALUE_TYPES.has(type.trim_prefix(prefix)):
+			var wanted: Array = GAME_VALUE_TYPES[type.trim_prefix(prefix)]
+			var entries: Array = []
+			for value in game_values:
+				if String(value.get("type", "")) in wanted and not String(value.key).ends_with("*"):
+					entries.append({"text": String(value.key), "detail": "%s (%s)\n%s" % [value.key, value.type, String(value.get("meaning", ""))]})
+			result["inputs:key"] = entries
+	return result
 
 # The graph's live nodes and frames.
 func elements() -> Array:

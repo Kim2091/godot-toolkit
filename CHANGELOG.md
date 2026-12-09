@@ -19,3 +19,5 @@
 - The displacement tooltips mention `rtx.displacement.enableWorldUnitDepth`.
 - A field enabled by a texture or a number (a gobo by its texture, the weights by a layer's strength) no longer breaks
   the inspector.
+- Remix Logic: option names of Rtx Option components and keys of Game Value components complete from the catalogue,
+  filtered by the component's type; writes leave out options the runtime refuses to write.

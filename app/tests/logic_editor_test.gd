@@ -168,9 +168,35 @@ func run() -> void:
 	execute({"op": "save"})
 	check(text(mod_path) == saved, "Undo and redo give the same text")
 
+	# Option names and game value keys complete from the runtime's catalogue.
+	check(editor.options.size() == 1671 and editor.game_values.size() == 13, "The catalogue's options and game values reach the editor: %d, %d" % [editor.options.size(), editor.game_values.size()])
+	editor.add_component(component("RtxOptionWriteNumber"), Vector2(0, 400))
+	var writer := editor.node("rtx_option_write_number")
+	check(writer != null and writer.completions.has("inputs:optionName"), "An option write completes its option name")
+	var entries: Array = writer.completions.get("inputs:optionName", [])
+	check(entries.any(func(e): return e.text == "rtx.particles.skyAmbientScale") and not entries.any(func(e): return e.text == "rtx.enableRayReconstruction"),
+		"Number options only, without those the runtime refuses to write")
+	var name_field: LineEdit = writer.editors["inputs:optionName"]
+	var listed: PopupMenu = writer.suggest(name_field, "particles skyamb")
+	check(listed.item_count == 1 and listed.get_item_text(0) == "rtx.particles.skyAmbientScale", "Typed words narrow the list")
+	check(LogicNode_matches(entries, "rtx.").size() == 12, "The list is capped")
+	writer.pick("inputs:optionName", "rtx.particles.skyAmbientScale")
+	var written: Array = editor.described.nodes.filter(func(n): return n.name == "rtx_option_write_number")[0].ports.filter(func(p): return p.name == "inputs:optionName")
+	check(written[0].get("value") == "rtx.particles.skyAmbientScale", "Picking a name sets the input: " + str(written[0].get("value")))
+	editor.add_component(component("RtxOptionReadBool"), Vector2(0, 600))
+	var reader_entries: Array = editor.node("rtx_option_read_bool").completions.get("inputs:optionName", [])
+	check(reader_entries.any(func(e): return e.text == "rtx.enableRayReconstruction"), "A read lists every option of its type, refused writes included")
+	editor.add_component(component("GameValueReadNumber"), Vector2(0, 800))
+	var keys: Array = editor.node("game_value_read_number").completions.get("inputs:key", [])
+	check(keys.any(func(e): return e.text == "__grade.saturation") and not keys.any(func(e): return e.text == "__sky.settings"),
+		"Game value keys of the component's type")
+
 	if failures == 0:
 		print("logic editor test passed")
 	quit(1 if failures else 0)
 
 func LogicPalette_port(component: Dictionary) -> Dictionary:
 	return editor.palette.port_for(component, "float", true)
+
+func LogicNode_matches(entries: Array, typed: String) -> Array:
+	return load("res://scripts/logic_node.gd").matches(entries, typed)

@@ -20,6 +20,11 @@ var data: Dictionary = {}
 var input_ports: Array[String] = []   # input port index -> property name
 var output_ports: Array[String] = []  # output port index -> property name
 var editors: Dictionary = {}          # property name -> its inline editor
+# Names an input may take, from the runtime's catalogue (logic_editor.gd
+# completions_for): property name -> [{"text": name, "detail": tooltip}]. Set
+# before setup(); an RTX option name or a game value key completes from it.
+var completions: Dictionary = {}
+const COMPLETION_LIMIT := 12
 
 static func kind_type(kind: String) -> int:
 	var index := KINDS.find(kind)
@@ -162,8 +167,68 @@ func _editor(port: Dictionary) -> Control:
 			line.custom_minimum_size.x = 130
 			line.placeholder_text = {"asset": "file path", "hash": "0x…"}.get(kind, "")
 			line.text_submitted.connect(func(text: String): value_changed.emit(name_, text))
+			if completions.has(name_):
+				_completing(line, name_, completions[name_])
 			return line
 	return null
+
+# Entries whose text holds every word typed (case ignored), those that start
+# with it first, at most limit of them.
+static func matches(entries: Array, typed: String, limit := COMPLETION_LIMIT) -> Array:
+	var words := typed.strip_edges().to_lower().split(" ", false)
+	var first: Array = []
+	var rest: Array = []
+	for entry in entries:
+		var text := String(entry.text).to_lower()
+		if not Array(words).all(func(w: String): return text.contains(w)):
+			continue
+		if not words.is_empty() and text.begins_with(words[0]):
+			first.append(entry)
+		else:
+			rest.append(entry)
+		if first.size() >= limit:
+			break
+	return (first + rest).slice(0, limit)
+
+# A list of the names that match what is typed, under the field; picking one
+# sets the input. The list does not take the keyboard, so typing goes on.
+func _completing(line: LineEdit, port_name: String, entries: Array) -> void:
+	line.placeholder_text = "type to search %d names" % entries.size()
+	line.custom_minimum_size.x = 220
+	var popup := PopupMenu.new()
+	popup.name = "Completions"
+	popup.set_flag(Window.FLAG_NO_FOCUS, true)
+	popup.max_size.y = 320
+	line.add_child(popup)
+	line.set_meta("completions", entries)
+	line.text_changed.connect(func(typed: String): suggest(line, typed))
+	popup.index_pressed.connect(func(index: int): pick(port_name, String(popup.get_item_metadata(index))))
+
+# Fills the field's list for typed; shows it while the field is on screen.
+func suggest(line: LineEdit, typed: String) -> PopupMenu:
+	var popup: PopupMenu = line.get_node("Completions")
+	popup.clear()
+	if typed.strip_edges().is_empty():
+		popup.hide()
+		return popup
+	for entry in matches(line.get_meta("completions", []), typed):
+		popup.add_item(String(entry.text))
+		popup.set_item_metadata(popup.item_count - 1, String(entry.text))
+		popup.set_item_tooltip(popup.item_count - 1, String(entry.get("detail", "")))
+	if popup.item_count > 0 and line.is_inside_tree() and line.is_visible_in_tree():
+		popup.popup(Rect2i(Vector2i(line.get_screen_position() + Vector2(0, line.size.y)), Vector2i(int(line.size.x), 0)))
+	else:
+		popup.hide()
+	return popup
+
+# A completion was picked: the field shows it and the input takes it.
+func pick(port_name: String, text: String) -> void:
+	var line: LineEdit = editors.get(port_name)
+	if line != null:
+		line.text = text
+		var popup: PopupMenu = line.get_node_or_null("Completions")
+		if popup: popup.hide()
+	value_changed.emit(port_name, text)
 
 func _spin(port: Dictionary, value: float, changed: Callable) -> SpinBox:
 	var spin := SpinBox.new()
