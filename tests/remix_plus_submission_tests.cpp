@@ -416,6 +416,82 @@ int main() {
       }
       exports = dev_exports;
     }
+    // The energy-conserving BSDF's OpenPBR struct (Remix API 1.12): only where
+    // QueryStructSupport reports it, opaque only, chained last, every field
+    // group flagged, values clamped to the runtime's ranges.
+    {
+      Json openpbr = material;
+      openpbr["remix_plus"]["open_pbr"] = {
+        {"bsdf_model", 1}, {"diffuse_roughness", 0.4}, {"specular_weight", 0.8}, {"specular_color", {0.9, 0.8, 0.7}}, {"specular_ior", 9.0},
+        {"coat_color", {0.5, 1.5, 0.25}}, {"coat_ior", 1.6}, {"coat_darkening", -1.0}, {"coat_weight_texture_channel", 7},
+        {"coat_roughness_ramp_min", 0.2}, {"coat_roughness_ramp_max", 0.6}, {"fuzz_weight", std::numeric_limits<double>::quiet_NaN()},
+        {"fuzz_color", {0.2, 0.3, 0.9}}, {"fuzz_roughness", 0.4}, {"thin_film_ior", 0.5}};
+      const auto chained = [&](const Json& data, const remix_plus::Support& support, remixapi_MaterialInfo& info, remix_plus::MaterialChain& chain) {
+        remix_plus::fill_material(data, support, chain);
+        chain.link(info);
+        return chain_of(info);
+      };
+      // Without QueryStructSupport (named exports only), or with it answering 0: not chained.
+      exports = dev_exports;
+      answers = {};
+      for (const auto& support : {remix_plus::detect(nullptr, version), remix_plus::detect(query, version)}) {
+        check(!support.reads(remix_plus::open_pbr_type), "The OpenPBR struct needs QueryStructSupport to report it");
+        remixapi_MaterialInfo info{};
+        remix_plus::MaterialChain chain;
+        const auto types = chained(openpbr, support, info, chain);
+        check(std::find(types.begin(), types.end(), remix_plus::open_pbr_type) == types.end(), "No OpenPBR struct where the runtime does not report it");
+      }
+      // Dev 1ee4a2c: QueryStructSupport reports revision 1.
+      answers = {{uint32_t(remix_plus::clear_coat_type), 1}, {uint32_t(remix_plus::open_pbr_type), 1}};
+      queried.clear();
+      const auto support = remix_plus::detect(query, version);
+      check(support.json()["open_pbr"] == Json{{"revision", 1}, {"source", "query"}} &&
+              queried[uint32_t(remix_plus::open_pbr_type)] == remix_plus::function_create_material,
+            "The OpenPBR struct is asked for CreateMaterial and reported");
+      {
+        remixapi_MaterialInfo info{};
+        remix_plus::MaterialChain chain;
+        const auto types = chained(openpbr, support, info, chain);
+        check(types == std::vector<remixapi_StructType>{remix_plus::open_pbr_type, CLEAR_COAT}, "The OpenPBR struct is chained beside the clear coat");
+        const auto& x = *reinterpret_cast<const remix_plus::OpenPbrExt*>(find(info, remix_plus::open_pbr_type));
+        check(x.bodySize == 104 && x.revision == 1 && x.reserved == 0 && x.coatWeightTexture == 0, "Body size, revision, no coat weight map");
+        check(x.flags == (remix_plus::open_pbr_use_new_bsdf | remix_plus::open_pbr_specular | remix_plus::open_pbr_coat | remix_plus::open_pbr_fuzz),
+              "The opt-in and every field group are flagged");
+        check(std::abs(x.diffuseRoughness - .4f) < 1e-6f && std::abs(x.specularWeight - .8f) < 1e-6f &&
+                same(x.specularColor, remixapi_Float3D{.9f, .8f, .7f}) && x.specularIor == 3.f, "Specular inputs, the IOR clamped to 3");
+        check(same(x.coatColor, remixapi_Float3D{.5f, 1.f, .25f}) && std::abs(x.coatIor - 1.6f) < 1e-6f && x.coatDarkening == 0.f &&
+                x.coatWeightTextureChannel == 3 && std::abs(x.coatRoughnessRampMin - .2f) < 1e-6f && std::abs(x.coatRoughnessRampMax - .6f) < 1e-6f,
+              "Coat inputs, clamped");
+        check(x.fuzzWeight == 0.f && same(x.fuzzColor, remixapi_Float3D{.2f, .3f, .9f}) && std::abs(x.fuzzRoughness - .4f) < 1e-6f,
+              "Fuzz inputs, a NaN weight at its default");
+        check(x.thinFilmIor == 1.f, "The film IOR clamped to 1");
+      }
+      {
+        // Unset fields take the runtime's defaults; bsdf_model 0 does not opt in.
+        Json plain = material;
+        plain["remix_plus"].erase("clear_coat");
+        plain["remix_plus"]["open_pbr"] = {{"bsdf_model", 0}};
+        remixapi_MaterialInfo info{};
+        remix_plus::MaterialChain chain;
+        check(chained(plain, support, info, chain) == std::vector<remixapi_StructType>{remix_plus::open_pbr_type}, "The OpenPBR struct alone");
+        const auto& x = *reinterpret_cast<const remix_plus::OpenPbrExt*>(find(info, remix_plus::open_pbr_type));
+        check((x.flags & remix_plus::open_pbr_use_new_bsdf) == 0 && x.diffuseRoughness == 0.f && x.specularWeight == 1.f &&
+                same(x.specularColor, remixapi_Float3D{1, 1, 1}) && x.specularIor == 1.5f && same(x.coatColor, remixapi_Float3D{1, 1, 1}) &&
+                x.coatIor == 1.5f && x.coatDarkening == 0.f && x.coatWeightTextureChannel == 0 && x.coatRoughnessRampMin == 0.f &&
+                x.coatRoughnessRampMax == 0.f && x.fuzzWeight == 0.f && same(x.fuzzColor, remixapi_Float3D{1, 1, 1}) && x.fuzzRoughness == .5f &&
+                x.thinFilmIor == 1.5f,
+              "Unset fields take the runtime's defaults, and 0 does not opt in");
+      }
+      {
+        Json glass_openpbr = openpbr; glass_openpbr["kind"] = "translucent";
+        remixapi_MaterialInfo info{};
+        remix_plus::MaterialChain chain;
+        const auto types = chained(glass_openpbr, support, info, chain);
+        check(std::find(types.begin(), types.end(), remix_plus::open_pbr_type) == types.end(), "Glass takes no OpenPBR struct");
+      }
+      answers = {};
+      exports = dev_exports;
+    }
     // Options a runtime does not have: recorded, the rest still set, nothing thrown.
     {
       std::map<std::string, std::string> runtime{{"rtx.known", ""}, {"rtx.later", ""}};

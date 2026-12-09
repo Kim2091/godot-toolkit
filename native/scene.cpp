@@ -294,6 +294,32 @@ Json material_json(const UsdShadeMaterial& material, Json& warnings) {
     }
     // Present only when on, so materials without it keep their JSON and hash.
     if (!translucent && attribute(shader, "inputs:sky_lit_particle", false)) plus["sky_lit_particle"] = true;
+    // The energy-conserving BSDF's opt-in and OpenPBR inputs, opaque only
+    // (remixapi_MaterialInfoOpenPbrEXT), each at the runtime's default when
+    // unset. Present only once one is authored. The coat weight map is not
+    // sent: the API takes it only as a texture made through CreateTexture.
+    const char* open_pbr_inputs[] = {"inputs:bsdf_model", "inputs:base_diffuse_roughness", "inputs:specular_weight", "inputs:specular_color",
+                                     "inputs:specular_ior", "inputs:clear_coat_color", "inputs:clear_coat_ior", "inputs:clear_coat_darkening",
+                                     "inputs:clear_coat_weight_texture_channel", "inputs:clear_coat_roughness_ramp_min",
+                                     "inputs:clear_coat_roughness_ramp_max", "inputs:fuzz_weight", "inputs:fuzz_color", "inputs:fuzz_roughness",
+                                     "inputs:thin_film_ior"};
+    if (!translucent && std::any_of(std::begin(open_pbr_inputs), std::end(open_pbr_inputs), authored))
+      plus["open_pbr"] = {
+          {"bsdf_model", int(number_attribute(shader, "inputs:bsdf_model", 0, 1))},
+          {"diffuse_roughness", attribute(shader, "inputs:base_diffuse_roughness", 0.0f)},
+          {"specular_weight", attribute(shader, "inputs:specular_weight", 1.0f)},
+          {"specular_color", triple(attribute(shader, "inputs:specular_color", GfVec3f(1.f)))},
+          {"specular_ior", attribute(shader, "inputs:specular_ior", 1.5f)},
+          {"coat_color", triple(attribute(shader, "inputs:clear_coat_color", GfVec3f(1.f)))},
+          {"coat_ior", attribute(shader, "inputs:clear_coat_ior", 1.5f)},
+          {"coat_darkening", attribute(shader, "inputs:clear_coat_darkening", 0.0f)},
+          {"coat_weight_texture_channel", int(number_attribute(shader, "inputs:clear_coat_weight_texture_channel", 0, 3))},
+          {"coat_roughness_ramp_min", attribute(shader, "inputs:clear_coat_roughness_ramp_min", 0.0f)},
+          {"coat_roughness_ramp_max", attribute(shader, "inputs:clear_coat_roughness_ramp_max", 0.0f)},
+          {"fuzz_weight", attribute(shader, "inputs:fuzz_weight", 0.0f)},
+          {"fuzz_color", triple(attribute(shader, "inputs:fuzz_color", GfVec3f(1.f)))},
+          {"fuzz_roughness", attribute(shader, "inputs:fuzz_roughness", 0.5f)},
+          {"thin_film_ior", attribute(shader, "inputs:thin_film_ior", 1.5f)}};
     plus["emission_animated_only"] = attribute(shader, "inputs:enable_emission_animated_only", false);
     plus["dlss_control_mask"] = {
         {"enabled", attribute(shader, "inputs:enable_dlss_control_mask", true)},

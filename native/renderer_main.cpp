@@ -192,7 +192,7 @@ public:
       retained_api_.destroy = reinterpret_cast<PFN_remixapi_DestroyRetainedInstances>(symbol("remixapi_DestroyRetainedInstances"));
       retained_api_.draw = reinterpret_cast<PFN_remixapi_DrawRetainedInstances>(symbol("remixapi_DrawRetainedInstances"));
       // QueryStructSupport where the runtime has it (its answer is final), the
-      // named version exports where it does not (Remix Plus's dev line).
+      // named version exports where it does not (older Remix Plus builds).
       plus_support_ = remix_plus::detect(reinterpret_cast<remix_plus::QueryStructSupportFn>(symbol("remixapi_QueryStructSupport")), [&](const char* name) {
         auto version = reinterpret_cast<uint32_t (*)()>(symbol(name));
         return version ? version() : 0u;
@@ -282,6 +282,16 @@ public:
     // close. Without it, Remix keeps every mip of the textures in use. It takes
     // effect as textures are first registered, so set it before the scene arrives.
     checked(api_.SetConfigVariable("rtx.texturemanager.samplerFeedbackEnable", "False"), "Keep viewport textures at full resolution");
+#ifdef REMIX_PLUS_API
+    // The energy-conserving BSDF at "Opt-in materials only", as a mod whose
+    // materials opt in sets it: materials with BSDF Model "Energy-conserving"
+    // show their OpenPBR inputs, every other material keeps the legacy look.
+    // Only where the runtime reads the OpenPBR struct; an older runtime without
+    // the option records it as unsupported.
+    if (plus_support_.reads(remix_plus::open_pbr_type))
+      optional_options_.apply(Json{{"rtx.opaqueMaterial.energyConservingBsdf.mode", "1"}},
+                              [&](const char* key, const char* value) { return api_.SetConfigVariable(key, value); });
+#endif
     }
     api_.SetUIState(REMIXAPI_UI_STATE_NONE);
     camera_ = {{"position", {0, 2, 5}}, {"forward", {0, 0, -1}}, {"up", {0, 1, 0}}, {"right", {1, 0, 0}}, {"fov", 60.0}};

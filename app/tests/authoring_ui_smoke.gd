@@ -140,10 +140,14 @@ func run() -> void:
 	check(not dimmed.call("inputs:sky_lit_particle") and not note_of.call("inputs:detail_normal_strength").contains("Not shown") and
 		not note_of.call("inputs:layer_mask_vertex_threshold").contains("Not shown") and note_of.call("inputs:detail_normal_strength").contains("API only"),
 		"A dev runtime with the second texture coordinate set shows the detail layers (still API only in game) and sky-lit particles")
-	check(dimmed.call("inputs:bsdf_model") and dimmed.call("inputs:fuzz_weight") and dimmed.call("inputs:specular_occlusion_constant"),
-		"BSDF and in-game-only inputs stay dimmed: the viewport does not send them")
-	check(note_of.call("inputs:fuzz_weight").contains("Shown in game") and not note_of.call("inputs:fuzz_weight").contains("upcoming"),
-		"The BSDF's inputs are Remix Plus inputs, not upcoming ones")
+	check(dimmed.call("inputs:bsdf_model") and dimmed.call("inputs:fuzz_weight") and dimmed.call("inputs:specular_occlusion_constant") and
+		note_of.call("inputs:fuzz_weight").contains("does not read it"),
+		"BSDF inputs dim where the runtime lacks the OpenPBR struct; in-game-only inputs stay dimmed")
+	inspector.set_runtime("remix", {"renderer": "remix", "remix_plus": {"options_unsupported": [], "structs": {
+		"clear_coat": {"revision": 1, "source": "query"}, "open_pbr": {"revision": 1, "source": "query"}}}})
+	check(not dimmed.call("inputs:bsdf_model") and not dimmed.call("inputs:fuzz_weight") and not dimmed.call("inputs:clear_coat_ior") and
+		dimmed.call("inputs:clear_coat_weight_texture") and note_of.call("inputs:clear_coat_weight_texture").contains("Shown in game"),
+		"A runtime with the OpenPBR struct shows the BSDF's inputs in the viewport, all but the coat weight map")
 	check(inspector.controls[shader + "inputs:clear_coat_weight"].widget.editable, "Dimmed fields stay editable")
 	inspector.set_runtime("", {})
 	app._select(light)

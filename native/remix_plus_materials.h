@@ -101,6 +101,41 @@ struct DetailLayerWeightsExt {
 // opaque only; its version export is remixapi_GetSkyLitParticleMaterialVersion.
 constexpr auto sky_lit_particle_type = remixapi_StructType(0x4E56000D);
 struct SkyLitParticleExt { remixapi_StructType sType; void* pNext; remixapi_Bool skyLitParticle; };
+// remixapi_MaterialInfoOpenPbrEXT (Remix API 1.12 on Remix Plus dev), opaque
+// only: the energy-conserving BSDF's per-material opt-in and its OpenPBR inputs.
+// A flat struct: the runtime reads it when bodySize and revision are at least
+// these. Detected only through QueryStructSupport. The coat weight map needs a
+// texture made with CreateTexture (by hash); the worker sends none.
+constexpr auto open_pbr_type = remixapi_StructType(0x4E56100A);
+constexpr uint32_t open_pbr_use_new_bsdf = 1u;  // REMIXAPI_OPEN_PBR_FLAG_USE_NEW_BSDF
+constexpr uint32_t open_pbr_specular = 2u;      // REMIXAPI_OPEN_PBR_FLAG_SPECULAR
+constexpr uint32_t open_pbr_coat = 4u;          // REMIXAPI_OPEN_PBR_FLAG_COAT
+constexpr uint32_t open_pbr_fuzz = 8u;          // REMIXAPI_OPEN_PBR_FLAG_FUZZ
+struct OpenPbrExt {
+  remixapi_StructType sType;
+  void* pNext;
+  uint32_t bodySize;                        // 104 for revision 1
+  uint32_t revision;                        // 1
+  uint32_t flags;
+  float diffuseRoughness;                   // 0..1
+  float specularWeight;                     // 0..1
+  remixapi_Float3D specularColor;           // linear, 0..1; also the F82 metal tint
+  float specularIor;                        // 1..3
+  remixapi_Float3D coatColor;               // linear, 0..1
+  float coatIor;                            // 1..3
+  float coatDarkening;                      // 0..1
+  uint64_t coatWeightTexture;               // a CreateTexture hash; 0: none
+  uint32_t coatWeightTextureChannel;        // 0 red, 1 green, 2 blue, 3 alpha
+  float coatRoughnessRampMin;               // 0..1
+  float coatRoughnessRampMax;               // 0..1
+  float fuzzWeight;                         // 0..1
+  remixapi_Float3D fuzzColor;               // linear, 0..1
+  float fuzzRoughness;                      // 0..1
+  float thinFilmIor;                        // 1..3
+  uint32_t reserved;
+};
+constexpr uint32_t open_pbr_body_size = uint32_t(sizeof(OpenPbrExt) - offsetof(OpenPbrExt, bodySize));
+static_assert(open_pbr_body_size == 104, "remixapi_MaterialInfoOpenPbrEXT's body is 104 bytes on x86 and x64");
 #define REMIX_PLUS_SAME_FIELD(local, header, field) \
   static_assert(offsetof(local, field) == offsetof(header, field) && sizeof(local::field) == sizeof(header::field), #header "::" #field)
 #ifdef REMIX_PLUS_HEADER_MATERIAL_EXTS
@@ -149,6 +184,31 @@ static_assert(detail_weight_detail_normal == REMIXAPI_DETAIL_LAYER_WEIGHT_FLAG_D
 static_assert(sizeof(SkyLitParticleExt) == sizeof(remixapi_MaterialInfoOpaqueSkyLitParticleEXT) && sky_lit_particle_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SKY_LIT_PARTICLE_EXT);
 REMIX_PLUS_SAME_FIELD(SkyLitParticleExt, remixapi_MaterialInfoOpaqueSkyLitParticleEXT, skyLitParticle);
 #endif
+// Headers with the OpenPBR struct (Remix API 1.12).
+#ifdef REMIX_PLUS_HEADER_OPEN_PBR
+static_assert(sizeof(OpenPbrExt) == sizeof(remixapi_MaterialInfoOpenPbrEXT) && open_pbr_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPEN_PBR_EXT);
+static_assert(open_pbr_use_new_bsdf == REMIXAPI_OPEN_PBR_FLAG_USE_NEW_BSDF && open_pbr_specular == REMIXAPI_OPEN_PBR_FLAG_SPECULAR &&
+              open_pbr_coat == REMIXAPI_OPEN_PBR_FLAG_COAT && open_pbr_fuzz == REMIXAPI_OPEN_PBR_FLAG_FUZZ);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, bodySize);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, revision);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, flags);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, diffuseRoughness);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, specularWeight);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, specularColor);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, specularIor);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, coatColor);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, coatIor);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, coatDarkening);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, coatWeightTexture);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, coatWeightTextureChannel);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, coatRoughnessRampMin);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, coatRoughnessRampMax);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, fuzzWeight);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, fuzzColor);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, fuzzRoughness);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, thinFilmIor);
+REMIX_PLUS_SAME_FIELD(OpenPbrExt, remixapi_MaterialInfoOpenPbrEXT, reserved);
+#endif
 #undef REMIX_PLUS_SAME_FIELD
 
 // How the worker learnt that the runtime reads a struct.
@@ -188,7 +248,8 @@ inline const std::vector<KnownStruct>& material_structs() {
     {"secondary_texcoord", secondary_texcoord_type, "remixapi_GetSecondaryTexcoordVersion", false, function_create_mesh},
     {"detail_layers", detail_layers_type, "remixapi_GetSecondaryTexcoordVersion", false},
     {"detail_layer_weights", detail_layer_weights_type, "remixapi_GetSecondaryTexcoordVersion", false, function_create_material, 2},
-    {"sky_lit_particle", sky_lit_particle_type, "remixapi_GetSkyLitParticleMaterialVersion", false}};
+    {"sky_lit_particle", sky_lit_particle_type, "remixapi_GetSkyLitParticleMaterialVersion", false},
+    {"open_pbr", open_pbr_type, nullptr, false}};
   return structs;
 }
 
@@ -254,6 +315,7 @@ struct MaterialChain {
   DetailLayersExt detail_layers{};
   DetailLayerWeightsExt detail_layer_weights{};
   SkyLitParticleExt sky_lit_particle{};
+  OpenPbrExt open_pbr{};
   // The detail layers' texture paths, which detail_layers points into.
   std::wstring detail_normal_path, layer_mask_path;
   // The structs in the order link() chains them, each in front of the previous.
@@ -273,6 +335,7 @@ struct MaterialChain {
       else if (type == detail_layers_type) chain(detail_layers);
       else if (type == detail_layer_weights_type) chain(detail_layer_weights);
       else if (type == sky_lit_particle_type) chain(sky_lit_particle);
+      else if (type == open_pbr_type) chain(open_pbr);
     }
   }
 };
@@ -368,6 +431,41 @@ inline void fill_material(const Json& material, const Support& support, Material
   if (plus.value("sky_lit_particle", false) && support.reads(sky_lit_particle_type)) {
     out.sky_lit_particle.skyLitParticle = 1;
     add(out.sky_lit_particle, sky_lit_particle_type);
+  }
+  // The energy-conserving BSDF's opt-in and OpenPBR inputs. Every field group
+  // is flagged: the scene JSON gives each field, at the runtime's default when
+  // unauthored, so the runtime sees what it would read from the mod.
+  if (const auto o = plus.find("open_pbr"); o != plus.end() && o->is_object() && support.reads(open_pbr_type)) {
+    auto& x = out.open_pbr;
+    const auto number = [&](const char* key, float fallback, float low, float high) {
+      const auto v = o->value(key, Json(fallback));
+      return finite(v.is_number() ? v.get<float>() : fallback, fallback, low, high);
+    };
+    const auto color = [&](const char* key) {
+      const auto v = o->value(key, Json::array({1, 1, 1}));
+      return v.is_array() && v.size() == 3 ? remixapi_Float3D{unit(v[0], 1), unit(v[1], 1), unit(v[2], 1)} : remixapi_Float3D{1, 1, 1};
+    };
+    x = OpenPbrExt{};
+    x.bodySize = open_pbr_body_size;
+    x.revision = 1;
+    x.flags = open_pbr_specular | open_pbr_coat | open_pbr_fuzz | (o->value("bsdf_model", 0) == 1 ? open_pbr_use_new_bsdf : 0u);
+    x.diffuseRoughness = number("diffuse_roughness", 0, 0, 1);
+    x.specularWeight = number("specular_weight", 1, 0, 1);
+    x.specularColor = color("specular_color");
+    x.specularIor = number("specular_ior", 1.5f, 1, 3);
+    x.coatColor = color("coat_color");
+    x.coatIor = number("coat_ior", 1.5f, 1, 3);
+    x.coatDarkening = number("coat_darkening", 0, 0, 1);
+    x.coatWeightTexture = 0;
+    const auto channel = o->value("coat_weight_texture_channel", Json(0));
+    x.coatWeightTextureChannel = uint32_t(std::clamp(channel.is_number_integer() ? channel.get<int>() : 0, 0, 3));
+    x.coatRoughnessRampMin = number("coat_roughness_ramp_min", 0, 0, 1);
+    x.coatRoughnessRampMax = number("coat_roughness_ramp_max", 0, 0, 1);
+    x.fuzzWeight = number("fuzz_weight", 0, 0, 1);
+    x.fuzzColor = color("fuzz_color");
+    x.fuzzRoughness = number("fuzz_roughness", .5f, 0, 1);
+    x.thinFilmIor = number("thin_film_ior", 1.5f, 1, 3);
+    add(x, open_pbr_type);
   }
 }
 

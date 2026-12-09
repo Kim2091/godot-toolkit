@@ -84,9 +84,10 @@ Json fields_for(const UsdPrim& selected) {
   // constants with UncheckedGet, so the types must match exactly. They act only
   // where that BSDF shades the material: its mode
   // (rtx.opaqueMaterial.energyConservingBsdf.mode) is Legacy by default.
+  // The viewport sends them through remixapi_MaterialInfoOpenPbrEXT (API 1.12),
+  // all but the coat weight map.
   auto openpbr = [&](Json& field, const std::string& tooltip) -> Json& {
-    remix_plus(field);
-    field["previewed"] = false;
+    remix_plus(field, "open_pbr");
     field["tooltip"] = tooltip + " Remix Plus: applies only where its energy-conserving BSDF shades the material (see BSDF Model).";
     return field;
   };
@@ -467,8 +468,11 @@ Json fields_for(const UsdPrim& selected) {
     coat(add("inputs:clear_coat_darkening", "Clear Coat Darkening", "Clear Coat", "float", 0.f, 0, 1),
       "How much light bouncing inside the coat darkens and saturates the base, as on a wet or varnished surface. "
       "1 is physically based, 0 keeps the base colour.");
+    // The API takes the map only as a texture made through CreateTexture, which
+    // the worker does not do: in game only.
     coat(texture("inputs:clear_coat_weight_texture", "Clear Coat Weight Map", "Clear Coat"),
-      "Multiplies the coat weight per pixel, from one channel of the map, for worn or partly coated surfaces. Read as linear data.");
+      "Multiplies the coat weight per pixel, from one channel of the map, for worn or partly coated surfaces. Read as linear data.")
+      ["previewed"] = false;
     auto& coat_channel = add("inputs:clear_coat_weight_texture_channel", "Clear Coat Weight Map Channel", "Clear Coat", "int", 0);
     choices(coat_channel, {0, 1, 2, 3}, {"Red", "Green", "Blue", "Alpha"});
     coat(coat_channel, "The channel of the coat weight map to read.");
@@ -482,7 +486,7 @@ Json fields_for(const UsdPrim& selected) {
   {
     auto& model = add("inputs:bsdf_model", "BSDF Model", "Energy-conserving BSDF", "int", 0);
     choices(model, {0, 1}, {"Runtime's choice", "Energy-conserving (opt in)"});
-    remix_plus(model)["previewed"] = false;
+    remix_plus(model, "open_pbr");
     model["tooltip"] = "Opts the material in to Remix Plus's energy-conserving BSDF, which keeps rough materials from losing or gaining light "
                        "and adds the OpenPBR inputs of this group, the coat's extra inputs and fuzz. The runtime's "
                        "rtx.opaqueMaterial.energyConservingBsdf.mode decides: at 'Legacy' (0, the default) no material uses it, at "

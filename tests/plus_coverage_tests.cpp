@@ -235,7 +235,8 @@ int main() {
 
     // 5. The energy-conserving BSDF's opt-in and OpenPBR inputs, and dielectric
     // specular and specular occlusion, all as Remix Plus dev @ 1ee4a2c reads
-    // them: authorable, labelled, and the viewport's material does not change.
+    // them: authorable and labelled. The OpenPBR inputs reach the viewport's
+    // material once authored; the others leave it unchanged.
     {
       const auto before = captured_material(doc.scene());
       const char* openpbr_inputs[] = {"inputs:bsdf_model", "inputs:base_diffuse_roughness", "inputs:specular_weight", "inputs:specular_color",
@@ -245,9 +246,13 @@ int main() {
                                       "inputs:fuzz_color", "inputs:fuzz_roughness", "inputs:thin_film_ior"};
       for (const char* name : openpbr_inputs) {
         const auto f = field(doc, shader, name);
-        check(!f.is_null() && !f.contains("upcoming") && !f.contains("needs_bsdf") && !f.contains("api_only") && f["previewed"] == false &&
+        check(!f.is_null() && !f.contains("upcoming") && !f.contains("needs_bsdf") && !f.contains("api_only") &&
                 f["runtimes"] == Json::array({"remix_plus"}) && f["tooltip"].get<std::string>().find("energy-conserving BSDF") != std::string::npos,
               std::string(name) + " is a Remix Plus input of the energy-conserving BSDF");
+        // The viewport sends all but the coat weight map through the OpenPBR struct.
+        const bool map = std::string(name) == "inputs:clear_coat_weight_texture";
+        check(map ? f["previewed"] == false : (f["requires"] == "open_pbr" && !f.contains("previewed")),
+              std::string(name) + (map ? " shows in game only" : " is carried by the OpenPBR struct"));
       }
       // Dev's LIST_OPAQUE_MATERIAL_CONSTANTS: types, ranges and defaults.
       for (const auto& [name, type, minimum, maximum, fallback] : std::vector<std::tuple<const char*, const char*, double, double, Json>>{
@@ -289,7 +294,15 @@ int main() {
       set(doc, shader, "inputs:specular_color", Json::array({0.9, 0.8, 0.7}));
       set(doc, shader, "inputs:dielectric_specular_direct_only", true);
       check(refused([&] { set(doc, shader, "inputs:bsdf_model", 2); }), "bsdf_model takes 0 or 1");
-      check(captured_material(doc.scene()) == before, "Inputs the viewport does not send leave its material unchanged");
+      auto after = captured_material(doc.scene());
+      const auto open_pbr = after["remix_plus"]["open_pbr"];
+      check(open_pbr["bsdf_model"] == 1 && std::abs(open_pbr["fuzz_weight"].get<float>() - .6f) < 1e-6f &&
+              std::abs(open_pbr["specular_ior"].get<float>() - 1.33f) < 1e-6f && std::abs(open_pbr["fuzz_color"][2].get<float>() - .9f) < 1e-6f &&
+              open_pbr["coat_ior"] == 1.5f && open_pbr["coat_darkening"] == 0.f && open_pbr["fuzz_roughness"] == .5f &&
+              open_pbr["thin_film_ior"] == 1.5f && open_pbr["coat_weight_texture_channel"] == 0,
+            "The OpenPBR inputs reach the viewport's material, unset ones at the runtime's defaults");
+      after["remix_plus"].erase("open_pbr");
+      check(after == before, "Inputs the viewport does not send leave the rest of its material unchanged");
       check(field(doc, shader, "inputs:bsdf_model")["value"] == 1 && field(doc, shader, "inputs:bsdf_model")["overridden"] == true,
             "bsdf_model lands in the edit layer");
     }
