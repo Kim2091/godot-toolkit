@@ -679,7 +679,9 @@ Json fields_for(const UsdPrim& selected) {
     return field;
   };
   thin(use_distance, "Measurement Distance", "float", 0.f, 0, 16,
-    "The layer's thickness, for leaves, paper and cloth: light from behind passes through. At or below 0.05 it is Lambert transmission. Zero turns it off.");
+    "The layer's thickness, for leaves, paper and cloth: light from behind passes through. At or below 0.05 it is Lambert transmission; "
+    "where Remix Plus's energy-conserving BSDF shades it (upcoming), thin-walled transmission coloured by the single scattering albedo and its map "
+    "(use the albedo map there to follow the leaf's colour). Zero turns it off.");
   thin("inputs:subsurface_thickness_texture", "Measurement Distance Map", "asset", "", 0, 1, "Replaces the measurement distance, per pixel.", "texture");
   thin("inputs:subsurface_single_scattering_albedo", "Single Scattering Albedo", "color3f", {0.5, 0.5, 0.5}, 0, 1,
     "How much of the light in the layer scatters.", "color");

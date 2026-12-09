@@ -21,3 +21,4 @@
   the inspector.
 - Remix Logic: option names of Rtx Option components and keys of Game Value components complete from the catalogue,
   filtered by the component's type; writes leave out options the runtime refuses to write.
+- The measurement distance tooltip describes the integration line's thin-walled transmission at 0.05 and below.
