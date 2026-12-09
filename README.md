@@ -62,7 +62,10 @@ $CL /std:c++17 /EHsc /O2 /MD /clang:-fuse-ld=lld /DREMIX_PLUS_API=1 /DNOMINMAX \
 wine remix_plus_submission_tests.exe
 ```
 
-Add `/DREMIX_PLUS_HEADER_MATERIAL_EXTS=1` with headers that declare the three structs. The Linux editor cannot use
+Add `/DREMIX_PLUS_HEADER_MATERIAL_EXTS=1` with headers that declare the three structs (the dev line's, which also
+declare the second texture coordinate set and the detail layers, checked the same way), and
+`/DREMIX_PLUS_HEADER_SKY_LIT_PARTICLE=1` with headers that declare `remixapi_MaterialInfoOpaqueSkyLitParticleEXT`
+(the dev and int batches'). CMake detects both. The Linux editor cannot use
 such a worker: its frames reach Godot as Vulkan opaque file descriptors over a Unix socket (SCM_RIGHTS), which a Windows worker under Wine cannot send.
 
 ## Remix Logic

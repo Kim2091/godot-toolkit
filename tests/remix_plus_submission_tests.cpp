@@ -136,9 +136,12 @@ void compare(const remixapi_MaterialInfo& a, const remixapi_MaterialInfo& b, con
 std::map<std::string, uint32_t> exports;
 std::map<uint32_t, uint32_t> answers;
 bool query_fails = false;
+std::map<uint32_t, uint32_t> queried;  // sType -> the function it was asked with
 uint32_t version(const char* name) { const auto found = exports.find(name); return found == exports.end() ? 0 : found->second; }
 remixapi_ErrorCode REMIXAPI_CALL query(uint32_t function, remixapi_StructType type, uint32_t* out) {
-  if (query_fails || function != remix_plus::function_create_material) return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
+  if (query_fails || (function != remix_plus::function_create_material && function != remix_plus::function_create_mesh))
+    return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
+  queried[uint32_t(type)] = function;
   const auto found = answers.find(uint32_t(type));
   *out = found == answers.end() ? 0 : found->second;
   return REMIXAPI_ERROR_CODE_SUCCESS;
@@ -298,6 +301,120 @@ int main() {
       check(remix_plus::detect(query, version).json()["clear_coat"]["source"] == "export" &&
             remix_plus::detect(query, version).json()["texture_transform"]["source"] == "unchecked", "A failing query falls back to the exports");
       query_fails = false;
+    }
+    // The second texture coordinate set, the detail layers that read it and
+    // sky-lit particles (the dev batch's structs), each only where detected.
+    {
+      Json layered = material;
+      layered["remix_plus"]["detail_layers"] = {
+        {"detail_normal_texture", "C:/mod/textures/detail_n.dds"}, {"detail_normal_strength", 1.5}, {"detail_normal_texcoord_scale", {4.0, 0.0}},
+        {"layer_mask_texture", ""}, {"layer_mask_channel", 7}, {"layer_mask_strength", 0.8}, {"layer_albedo", {0.62, 0.62, 0.64}},
+        {"layer_roughness", 0.35}, {"layer_metallic", 1.0}, {"layer_texcoord_scale", {1.0, 1.0}}};
+      layered["remix_plus"]["detail_layer_weights"] = {{"detail_normal", false}, {"detail_normal_channel", 0}, {"layer_mask_threshold", true},
+                                                       {"layer_mask_channel", 2}, {"edge_width", 0.1}};
+      layered["remix_plus"]["sky_lit_particle"] = true;
+      const auto chained = [&](const Json& data, const remix_plus::Support& support, remixapi_MaterialInfo& info, remix_plus::MaterialChain& chain) {
+        remix_plus::fill_material(data, support, chain);
+        chain.link(info);
+        return chain_of(info);
+      };
+      // Revision 1 of the second set: the layers without their weights; no sky-lit particles.
+      exports = dev_exports;
+      exports["remixapi_GetSecondaryTexcoordVersion"] = 1;
+      auto support = remix_plus::detect(nullptr, version);
+      check(support.json()["detail_layers"] == Json{{"revision", 1}, {"source", "export"}} &&
+              support.json()["detail_layer_weights"] == Json{{"revision", 0}, {"source", "none"}} &&
+              support.json()["secondary_texcoord"]["revision"] == 1 && support.json()["sky_lit_particle"]["revision"] == 0,
+            "Revision 1 of remixapi_GetSecondaryTexcoordVersion: the set and the layers, not the weights");
+      {
+        remixapi_MaterialInfo info{};
+        remix_plus::MaterialChain chain;
+        const auto types = chained(layered, support, info, chain);
+        check(types.size() == 6 && types.front() == remix_plus::detail_layers_type, "The layers are chained last, after the five older structs");
+        const auto& x = *reinterpret_cast<const remix_plus::DetailLayersExt*>(find(info, remix_plus::detail_layers_type));
+        check(std::wstring(x.detailNormalTexture) == std::filesystem::u8path("C:/mod/textures/detail_n.dds").wstring() &&
+                std::wstring(x.layerMaskTexture).empty(), "The layers' textures are paths, as the material's own");
+        check(x.detailNormalStrength == 1.f && x.layerMaskChannel == 3 && x.layerMaskStrength == .8f && x.layerMetallic == 1.f &&
+                x.layerRoughness == .35f && same(x.detailNormalTexcoordScale, remixapi_Float2D{4, 0}) && same(x.layerTexcoordScale, remixapi_Float2D{1, 1}) &&
+                std::abs(x.layerAlbedo.z - .64f) < 1e-6f,
+              "The layers' values, clamped to the runtime's ranges (a 0 scale stays 0: the runtime reads it as 1)");
+      }
+      // Revision 2 and the sky-lit export: the weights beside the layers, and the sky-lit struct.
+      exports["remixapi_GetSecondaryTexcoordVersion"] = 2;
+      exports["remixapi_GetSkyLitParticleMaterialVersion"] = 1;
+      support = remix_plus::detect(nullptr, version);
+      check(support.json()["detail_layer_weights"] == Json{{"revision", 1}, {"source", "export"}} && support.json()["detail_layers"]["revision"] == 2,
+            "Revision 2: the weights too");
+      {
+        remixapi_MaterialInfo info{};
+        remix_plus::MaterialChain chain;
+        const auto types = chained(layered, support, info, chain);
+        check(types.size() == 8 && types[0] == remix_plus::sky_lit_particle_type && types[1] == remix_plus::detail_layer_weights_type &&
+                types[2] == remix_plus::detail_layers_type, "The weights follow the layers, then the sky-lit struct");
+        const auto& w = *reinterpret_cast<const remix_plus::DetailLayerWeightsExt*>(find(info, remix_plus::detail_layer_weights_type));
+        check(w.flags == remix_plus::detail_weight_layer_threshold && w.layerMaskWeightChannel == 2 && w.layerMaskEdgeWidth == .1f,
+              "The weights' flags and channels");
+        check(reinterpret_cast<const remix_plus::SkyLitParticleExt*>(find(info, remix_plus::sky_lit_particle_type))->skyLitParticle == 1, "Sky-lit");
+      }
+      {
+        // Weights without a flag, or without layers, are not chained.
+        Json unflagged = layered;
+        unflagged["remix_plus"]["detail_layer_weights"]["layer_mask_threshold"] = false;
+        remixapi_MaterialInfo info{};
+        remix_plus::MaterialChain chain;
+        const auto types = chained(unflagged, support, info, chain);
+        check(std::find(types.begin(), types.end(), remix_plus::detail_layer_weights_type) == types.end(), "No flag: no weights struct");
+        Json weights_only = material;
+        weights_only["remix_plus"]["detail_layer_weights"] = layered["remix_plus"]["detail_layer_weights"];
+        remixapi_MaterialInfo info2{};
+        remix_plus::MaterialChain chain2;
+        check(chained(weights_only, support, info2, chain2).size() == 5, "No layers: no weights struct");
+        // Glass takes none of them.
+        Json layered_glass = layered; layered_glass["kind"] = "translucent";
+        remixapi_MaterialInfo info3{};
+        remix_plus::MaterialChain chain3;
+        check(chained(layered_glass, support, info3, chain3) == std::vector<remixapi_StructType>{TEXTURE_TRANSFORM, remix_plus::sprite_sheet_type},
+              "Glass: no detail layers or sky-lit struct");
+      }
+      // The int line answers 0 for the dev line's structs; the mesh struct is asked with CREATE_MESH.
+      queried.clear();
+      answers = {{uint32_t(remix_plus::sky_lit_particle_type), 1}};
+      support = remix_plus::detect(query, version);
+      check(!support.reads(remix_plus::detail_layers_type) && !support.reads(remix_plus::secondary_texcoord_type) &&
+              support.reads(remix_plus::sky_lit_particle_type), "The int line: sky-lit particles only");
+      check(queried[uint32_t(remix_plus::secondary_texcoord_type)] == remix_plus::function_create_mesh &&
+              queried[uint32_t(remix_plus::detail_layers_type)] == remix_plus::function_create_material,
+            "The second set is asked for CreateMesh, the layers for CreateMaterial");
+      answers = {};
+      // The mesh's second set: per surface, V flipped as for the first set; a
+      // surface without one, or with the wrong count, has none.
+      exports["remixapi_GetSecondaryTexcoordVersion"] = 2;
+      support = remix_plus::detect(nullptr, version);
+      {
+        remix_plus::MeshSecondaryTexcoords set;
+        set.add({0.f, 0.f, 4.f, 0.25f, std::numeric_limits<float>::quiet_NaN(), 1.f}, 3);
+        set.add({}, 3);
+        set.add({1.f, 1.f}, 2);
+        remixapi_MeshInfo info{};
+        int sentinel = 0;
+        info.pNext = &sentinel;
+        check(set.link(info, support) && info.pNext == &set.ext && set.ext.pNext == &sentinel, "The set is chained in front of the mesh's chain");
+        check(set.ext.sType == remix_plus::secondary_texcoord_type && set.ext.surfaces_count == 3, "One entry per surface");
+        const auto& first = set.ext.surfaces_values[0];
+        check(first.texcoords_count == 3 && same(first.texcoords_values[1], remixapi_Float2D{4.f, .75f}) &&
+                same(first.texcoords_values[2], remixapi_Float2D{0.f, 0.f}),
+              "V is flipped and a NaN becomes 0");
+        check(set.ext.surfaces_values[1].texcoords_values == nullptr && set.ext.surfaces_values[2].texcoords_values == nullptr,
+              "Surfaces without a matching set have none");
+        remix_plus::MeshSecondaryTexcoords unsupported;
+        unsupported.add({0.f, 0.f}, 1);
+        remixapi_MeshInfo plain{};
+        check(!unsupported.link(plain, remix_plus::Support{}) && plain.pNext == nullptr, "Not chained where the runtime does not read it");
+        remix_plus::MeshSecondaryTexcoords none;
+        none.add({}, 3);
+        check(!none.link(plain, support) && plain.pNext == nullptr, "Not chained for a mesh without a second set");
+      }
+      exports = dev_exports;
     }
     // Options a runtime does not have: recorded, the rest still set, nothing thrown.
     {
