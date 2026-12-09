@@ -130,6 +130,15 @@ func run() -> void:
 		"clear_coat": {"revision": 0, "source": "none"}, "texture_transform": {"revision": 1, "source": "unchecked"}}}})
 	check(dimmed.call("inputs:clear_coat_weight") and not dimmed.call("inputs:texture_rotation") and not dimmed.call("inputs:enable_dlss_control_mask") and dimmed.call("inputs:sky_lit_particle"),
 		"Remix Plus dims what its runtime does not read, and what the viewport never submits")
+	check(dimmed.call("inputs:detail_normal_strength") and dimmed.call("inputs:bsdf_model"), "Detail layers dim where the runtime lacks them")
+	inspector.set_runtime("remix", {"renderer": "remix", "remix_plus": {"options_unsupported": [], "structs": {
+		"detail_layers": {"revision": 2, "source": "export"}, "detail_layer_weights": {"revision": 1, "source": "export"},
+		"sky_lit_particle": {"revision": 1, "source": "export"}}}})
+	check(not dimmed.call("inputs:detail_normal_strength") and not dimmed.call("inputs:layer_mask_vertex_threshold") and not dimmed.call("inputs:sky_lit_particle"),
+		"A dev runtime with the second texture coordinate set shows the detail layers and sky-lit particles")
+	check(dimmed.call("inputs:bsdf_model") and dimmed.call("inputs:fuzz_weight") and dimmed.call("inputs:specular_occlusion_constant"),
+		"Integration-line inputs stay dimmed: the viewport does not send them")
+	check(inspector.controls[shader + "inputs:bsdf_model"].reset.get_parent().get_child(0).tooltip_text.contains("upcoming"), "Integration-line inputs say they are upcoming")
 	check(inspector.controls[shader + "inputs:clear_coat_weight"].widget.editable, "Dimmed fields stay editable")
 	inspector.set_runtime("", {})
 	app._select(light)

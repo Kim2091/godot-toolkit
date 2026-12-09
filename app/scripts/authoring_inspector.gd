@@ -194,6 +194,9 @@ func runtime_note(field: Dictionary) -> String:
 		return "Not shown by the active renderer."
 	if active == "remix_plus" and field.has("requires") and int(plus.get("structs", {}).get(field.requires, {}).get("revision", 0)) < 1:
 		return "Not shown by the active renderer: this Remix Plus runtime does not read it."
+	# Read only by Remix Plus's integration line so far, not by its dev line.
+	if field.get("upcoming", false):
+		return "Remix Plus (upcoming): only its integration line reads it so far. Not shown in the viewport."
 	if not field.get("previewed", true):
 		return "Shown in game, not in the viewport."
 	return ""
@@ -201,6 +204,15 @@ func runtime_note(field: Dictionary) -> String:
 func set_parent_picking(active: bool) -> void:
 	if is_instance_valid(parent_button):
 		parent_button.text = "Cancel parent picking" if active else "Pick parent in viewport"
+
+# Whether a field that enables or disables others is on: a checked box, a
+# non-zero number (a layer's strength) or a chosen file (a gobo's texture).
+static func _is_set(value: Variant) -> bool:
+	if value is String:
+		return not value.is_empty()
+	if value is bool or value is int or value is float:
+		return bool(value)
+	return value != null
 
 # One line per property: its label beside its value, keeping the panel short.
 func _inline_row(text: String, parent: Node, tooltip := "") -> HBoxContainer:
@@ -351,8 +363,8 @@ func _update_field(field: Dictionary, field_values: Dictionary) -> void:
 	label.modulate.a = 1.0 if note.is_empty() else 0.5
 	if not note.is_empty():
 		label.tooltip_text += "\n" + note
-	var enabled: bool = field.get("editable", true) and (not field.has("enabled_by") or bool(field_values.get(field.path + "|" + field.enabled_by, false)))
-	enabled = enabled and (not field.has("disabled_by") or not bool(field_values.get(field.path + "|" + field.disabled_by, false)))
+	var enabled: bool = field.get("editable", true) and (not field.has("enabled_by") or _is_set(field_values.get(field.path + "|" + field.enabled_by, false)))
+	enabled = enabled and (not field.has("disabled_by") or not _is_set(field_values.get(field.path + "|" + field.disabled_by, false)))
 	if controls[id].has("fields"):
 		for i in range(controls[id].fields.size()):
 			var spin: SpinBox = controls[id].fields[i]

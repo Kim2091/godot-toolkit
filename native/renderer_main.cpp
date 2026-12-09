@@ -930,6 +930,10 @@ private:
     std::vector<std::vector<remixapi_HardcodedVertex>> vertices;
     std::vector<std::vector<uint32_t>> indices;
     std::vector<remixapi_MeshInfoSurfaceTriangles> surfaces;
+#ifdef REMIX_PLUS_API
+    // The second texture coordinate set, for Remix Plus's detail layers.
+    remix_plus::MeshSecondaryTexcoords secondary;
+#endif
     uint64_t geometry_hash = 14695981039346656037ull;
     for (auto index : selection) {
       const auto& surface = prototype.at("surfaces").at(index);
@@ -943,7 +947,7 @@ private:
       indices.push_back(editor::read_buffer<uint32_t>(surface.at("indices")));
       if (indices.back().size() % 3) throw std::runtime_error("Mesh indices must form triangles");
       const auto& material = surface.at("material").get_ref<const std::string&>();
-      for (const auto* name : {"positions", "normals", "uvs", "colors", "indices"})
+      for (const auto* name : {"positions", "normals", "uvs", "uvs1", "colors", "indices"})
         if (surface.contains(name)) geometry_hash = hash_bytes(geometry_hash, surface.at(name).get_binary());
       geometry_hash = hash_bytes(geometry_hash, material);
       vertices.emplace_back(count);
@@ -965,10 +969,16 @@ private:
       info.indices_values = indices.back().data(); info.indices_count = indices.back().size();
       info.material = materials_.at(material);
       surfaces.push_back(info);
+#ifdef REMIX_PLUS_API
+      if (!openremix_) secondary.add(surface.contains("uvs1") ? editor::read_buffer<float>(surface.at("uvs1")) : std::vector<float>(), count);
+#endif
     }
     if (surfaces.empty()) return {};
     remixapi_MeshInfo info{}; info.sType = REMIXAPI_STRUCT_TYPE_MESH_INFO;
     info.hash = geometry_hash ? geometry_hash : 1; info.surfaces_values = surfaces.data(); info.surfaces_count = uint32_t(surfaces.size());
+#ifdef REMIX_PLUS_API
+    if (!openremix_) secondary.link(info, plus_support_);
+#endif
     remixapi_MeshHandle handle{};
     checked(api_.CreateMesh(&info, &handle), "CreateMesh"); meshes_.push_back(handle);
     return handle;

@@ -20,6 +20,27 @@ authored for the game's runtime. Material inputs a mod leaves unset show with RT
 colour (1, 0.1, 0.1) and a thin-wall thickness of 0.001, which the runtime uses although `AperturePBR_Translucent.mdl`
 says 1.0.
 
+## Remix Plus features
+
+What the toolkit authors for Remix Plus, and where each shows. "Dev" is Remix Plus's dev line
+(RemixProjGroup/dxvk-remix `dev` and the batch being prepared for it), "int" its integration line, whose features
+follow to dev later. The inspector puts every row below in the material, mesh or light inspector, and the tooltips say
+the same.
+
+| Feature | What the toolkit writes | Viewport (Remix Plus worker) | In game |
+| --- | --- | --- | --- |
+| Albedo tint, spec/gloss, texture transform, emission-only sprite sheets, clear coat and pearlescent tint, DLSS control mask | `inputs:albedo_tint`, `inputs:roughness_encoding`, `inputs:specular_metal_*`, `inputs:texture_*`, `inputs:enable_emission_animated_only`, `inputs:clear_coat_weight/_roughness`, `inputs:pearlescent_*`, `inputs:*dlss_control_mask*` | Shown | Dev reads all but the clear coat and pearlescent inputs from a mod; int reads the coat as its OpenPBR coat |
+| Second texture coordinate set | `primvars:st1` (`texCoord2f[]`) on a mesh. Model import (FBX, glTF, OBJ) writes a model's second UV channel there; captured and ingested USD meshes keep theirs, through save and packaging | Sent as `remixapi_MeshInfoSecondaryTexcoordEXT` where `remixapi_GetSecondaryTexcoordVersion` is 1 or more | Not yet: the runtime's USD mesh loader reads one set (`usd_mesh_importer.cpp`) |
+| Detail layers: a detail normal map and a masked layer on the second set, with vertex colour weights | `inputs:detail_normal_texture`, `_strength`, `_texcoord_scale`; `inputs:layer_mask_texture`, `_channel`, `_strength`; `inputs:layer_albedo`, `_roughness`, `_metallic`, `_texcoord_scale`; `inputs:detail_normal_vertex_weight` (+ `_channel`), `inputs:layer_mask_vertex_threshold` (+ `_channel`), `inputs:layer_mask_edge_width` (opaque materials) | Sent as `remixapi_MaterialInfoOpaqueDetailLayersEXT` (revision 1) and its weights struct (revision 2) | Not yet: the runtime takes detail layers from a plugin's API call only. The inputs are the API's fields in USD spelling, proposed for when it reads them |
+| Sky-lit particles | `inputs:sky_lit_particle` | Sent as `remixapi_MaterialInfoOpaqueSkyLitParticleEXT` where the runtime has it | Dev and int batches; released builds before them read it and do nothing |
+| Light gobos | `inputs:shaping:gobo:*` (all 24 attributes of the runtime's `LightGobos.md`) on a sphere light; the first one applies the light's shaping without narrowing it | Not shown (no API struct on dev) | Dev |
+| SCCR displacement in world units | Nothing new: `inputs:displace_in/_out` | As before | Dev batch: under `rtx.displacement.enableWorldUnitDepth` the runtime reads them as world units (scaled by `rtx.displacement.referenceWorldUnitsPerUv`); the tooltips say so |
+| Energy-conserving BSDF and OpenPBR inputs (upcoming) | `inputs:bsdf_model`, `inputs:base_diffuse_roughness`, `inputs:specular_weight/_color/_ior`, `inputs:clear_coat_color/_ior/_darkening/_weight_texture/_weight_texture_channel/_roughness_ramp_min/_max`, `inputs:fuzz_weight/_color/_roughness`, `inputs:thin_film_ior` | Not shown | Int only. Marked "Remix Plus (upcoming)" and dimmed; names and some defaults (`clear_coat_ior` 1.6, `clear_coat_darkening` 1) may still change |
+| Dielectric specular and specular occlusion (upcoming) | `inputs:dielectric_specular`, `inputs:dielectric_specular_direct_only`, `inputs:specular_occlusion_constant/_strength` | Not shown | Int only, as above |
+
+The Remix Logic catalogue (`app/logic/catalogue`) is the dev batch's, with all 1671 options. Runtime options of the int line (the BSDF modes, specular
+occlusion, wetness) are not in it: the int line writes no catalogue.
+
 The worker builds against the headers of either Remix Plus line. Its texture transform, clear coat and sprite sheet
 structs (and the clear coat's version export, looked up by name) are laid out in `native/remix_plus_materials.h`, so
 headers that lack them (the int line's, for now) still build; when the headers declare them, CMake defines

@@ -263,6 +263,37 @@ Json material_json(const UsdShadeMaterial& material, Json& warnings) {
             {"tint", triple(attribute(shader, "inputs:specular_metal_tint", GfVec3f(0.f)))}};
         break;
       }
+    // The detail layers on the second texture coordinate set, opaque only, and
+    // their vertex colour weights beside them (remixapi_MaterialInfoOpaqueDetailLayersEXT
+    // and ...WeightsEXT). Inputs the runtime does not read from a mod yet:
+    // authoring.cpp. Present only once one of their inputs is authored.
+    const char* detail_inputs[] = {"inputs:detail_normal_texture", "inputs:detail_normal_strength", "inputs:detail_normal_texcoord_scale",
+                                   "inputs:layer_mask_texture", "inputs:layer_mask_channel", "inputs:layer_mask_strength", "inputs:layer_albedo",
+                                   "inputs:layer_roughness", "inputs:layer_metallic", "inputs:layer_texcoord_scale"};
+    if (!translucent && std::any_of(std::begin(detail_inputs), std::end(detail_inputs), authored)) {
+      plus["detail_layers"] = {
+          {"detail_normal_texture", texture(shader, "inputs:detail_normal_texture", warnings)},
+          {"detail_normal_strength", attribute(shader, "inputs:detail_normal_strength", 0.0f)},
+          {"detail_normal_texcoord_scale", pair(attribute(shader, "inputs:detail_normal_texcoord_scale", GfVec2f(1.f)))},
+          {"layer_mask_texture", texture(shader, "inputs:layer_mask_texture", warnings)},
+          {"layer_mask_channel", int(number_attribute(shader, "inputs:layer_mask_channel", 0, 3))},
+          {"layer_mask_strength", attribute(shader, "inputs:layer_mask_strength", 0.0f)},
+          {"layer_albedo", triple(attribute(shader, "inputs:layer_albedo", GfVec3f(0.f)))},
+          {"layer_roughness", attribute(shader, "inputs:layer_roughness", 0.5f)},
+          {"layer_metallic", attribute(shader, "inputs:layer_metallic", 0.0f)},
+          {"layer_texcoord_scale", pair(attribute(shader, "inputs:layer_texcoord_scale", GfVec2f(1.f)))}};
+      const bool by_vertex = attribute(shader, "inputs:detail_normal_vertex_weight", false);
+      const bool threshold = attribute(shader, "inputs:layer_mask_vertex_threshold", false);
+      if (by_vertex || threshold)
+        plus["detail_layer_weights"] = {
+            {"detail_normal", by_vertex},
+            {"detail_normal_channel", int(number_attribute(shader, "inputs:detail_normal_vertex_weight_channel", 0, 3))},
+            {"layer_mask_threshold", threshold},
+            {"layer_mask_channel", int(number_attribute(shader, "inputs:layer_mask_vertex_threshold_channel", 0, 3))},
+            {"edge_width", attribute(shader, "inputs:layer_mask_edge_width", 0.0f)}};
+    }
+    // Present only when on, so materials without it keep their JSON and hash.
+    if (!translucent && attribute(shader, "inputs:sky_lit_particle", false)) plus["sky_lit_particle"] = true;
     plus["emission_animated_only"] = attribute(shader, "inputs:enable_emission_animated_only", false);
     plus["dlss_control_mask"] = {
         {"enabled", attribute(shader, "inputs:enable_dlss_control_mask", true)},
@@ -433,10 +464,12 @@ template<typename T> bool same(const VtArray<T>& a, const VtArray<T>& b) {
 // compare equal share one prototype, whichever prims or layers authored them.
 struct GeometrySource {
   VtVec3fArray points, normals, colors;
-  VtVec2fArray uv;
+  // uv1: the second texture coordinate set (primvars:st1), which Remix Plus's
+  // detail layers read. Empty for a mesh without one.
+  VtVec2fArray uv, uv1;
   VtFloatArray opacities;
   VtIntArray indices, counts, holes;
-  TfToken normal_interpolation, uv_interpolation, color_interpolation, opacity_interpolation;
+  TfToken normal_interpolation, uv_interpolation, color_interpolation, opacity_interpolation, uv1_interpolation;
   bool left_handed = false;
   // The mesh binding, then one material and face list per materialBind subset.
   std::vector<std::string> materials;
@@ -446,6 +479,7 @@ struct GeometrySource {
     hash = mix(mix(mix(mix(mix(hash, points), normals), colors), uv), opacities);
     hash = mix(mix(mix(hash, indices), counts), holes);
     for (const auto* token : {&normal_interpolation, &uv_interpolation, &color_interpolation, &opacity_interpolation}) hash = mix(hash, token->GetString());
+    if (!uv1.empty()) hash = mix(mix(hash, uv1), uv1_interpolation.GetString());
     for (const auto& material : materials) hash = mix(hash, material);
     for (const auto& subset : subsets) hash = mix(hash, subset);
     return hash;
@@ -453,7 +487,7 @@ struct GeometrySource {
   bool operator==(const GeometrySource& other) const {
     return left_handed == other.left_handed && normal_interpolation == other.normal_interpolation && uv_interpolation == other.uv_interpolation &&
       color_interpolation == other.color_interpolation && opacity_interpolation == other.opacity_interpolation && materials == other.materials &&
-      same(points, other.points) && same(normals, other.normals) && same(colors, other.colors) && same(uv, other.uv) &&
+      uv1_interpolation == other.uv1_interpolation && same(uv1, other.uv1) && same(points, other.points) && same(normals, other.normals) && same(colors, other.colors) && same(uv, other.uv) &&
       same(opacities, other.opacities) && same(indices, other.indices) && same(counts, other.counts) && same(holes, other.holes) &&
       std::equal(subsets.begin(), subsets.end(), other.subsets.begin(), other.subsets.end(), [](const auto& a, const auto& b) { return same(a, b); });
   }
@@ -463,7 +497,7 @@ struct Prototype {
   std::vector<UsdShadeMaterial> materials;
 };
 struct CornerHash {
-  size_t operator()(const std::array<int, 5>& key) const {
+  size_t operator()(const std::array<int, 6>& key) const {
     uint64_t hash = 14695981039346656037ull;
     for (int value : key) hash = (hash ^ uint32_t(value)) * 0x100000001b3ull;
     return size_t(hash ^ hash >> 32);
@@ -471,10 +505,10 @@ struct CornerHash {
 };
 struct SurfaceBuffers {
   UsdShadeMaterial material;
-  std::vector<float> positions, normals, uvs;
+  std::vector<float> positions, normals, uvs, uvs1;
   std::vector<uint32_t> colors;
   std::vector<int32_t> indices, by_point;
-  std::unordered_map<std::array<int, 5>, int32_t, CornerHash> corners;
+  std::unordered_map<std::array<int, 6>, int32_t, CornerHash> corners;
 };
 // Corners share a vertex when they use the same point and primvar elements.
 // Faces without valid normals get a per-triangle key for their flat normal.
@@ -493,7 +527,7 @@ Json prototype_json(const GeometrySource& s, const std::vector<UsdShadeMaterial>
     return interpolation != UsdGeomTokens->uniform && interpolation != UsdGeomTokens->faceVarying;
   };
   const bool by_point = per_point(s.normal_interpolation) && per_point(s.uv_interpolation) && per_point(s.color_interpolation) &&
-    per_point(s.opacity_interpolation) && (s.normal_interpolation == UsdGeomTokens->constant ? !s.normals.empty() : s.normals.size() >= points.size());
+    per_point(s.opacity_interpolation) && per_point(s.uv1_interpolation) && (s.normal_interpolation == UsdGeomTokens->constant ? !s.normals.empty() : s.normals.size() >= points.size());
   auto element = [](const TfToken& interpolation, int face, int corner, int vertex, size_t size) {
     if (interpolation.IsEmpty()) return -1;
     const int index = element_index(interpolation, face, corner, vertex);
@@ -531,10 +565,11 @@ Json prototype_json(const GeometrySource& s, const std::vector<UsdShadeMaterial>
           const int u = element(s.uv_interpolation, int(face), c, vertex, s.uv.size());
           const int ci = has_colors ? element(s.color_interpolation, int(face), c, vertex, s.colors.size()) : -1;
           const int ai = has_colors ? element(s.opacity_interpolation, int(face), c, vertex, s.opacities.size()) : -1;
+          const int u1 = s.uv1.empty() ? -1 : element(s.uv1_interpolation, int(face), c, vertex, s.uv1.size());
           bool inserted = true;
           if (by_point) index = surface.by_point[vertex] = next;
           else {
-            const auto entry = surface.corners.try_emplace({vertex, n >= 0 ? n : flat_key, u, ci, ai}, next);
+            const auto entry = surface.corners.try_emplace({vertex, n >= 0 ? n : flat_key, u, ci, ai, u1}, next);
             index = entry.first->second; inserted = entry.second;
           }
           if (inserted) {
@@ -544,6 +579,10 @@ Json prototype_json(const GeometrySource& s, const std::vector<UsdShadeMaterial>
             surface.positions.insert(surface.positions.end(), {point[0], point[1], point[2]});
             surface.normals.insert(surface.normals.end(), {normal[0], normal[1], normal[2]});
             surface.uvs.insert(surface.uvs.end(), {texcoord[0], texcoord[1]});
+            if (!s.uv1.empty()) {
+              const auto second = u1 >= 0 ? s.uv1[u1] : GfVec2f(0);
+              surface.uvs1.insert(surface.uvs1.end(), {second[0], second[1]});
+            }
             if (has_colors) surface.colors.push_back(packed_color(ci >= 0 ? s.colors[ci] : GfVec3f(1), ai >= 0 ? s.opacities[ai] : 1.f));
           }
         }
@@ -555,6 +594,8 @@ Json prototype_json(const GeometrySource& s, const std::vector<UsdShadeMaterial>
   for (auto& [id, surface] : surfaces) {
     Json part{{"material", id}, {"positions", make_buffer(surface.positions, BufferType::vec3)}, {"normals", make_buffer(surface.normals, BufferType::vec3)},
       {"uvs", make_buffer(surface.uvs, BufferType::vec2)}, {"indices", make_buffer(surface.indices, BufferType::i32)}};
+    // Only a mesh with a second texture coordinate set has uvs1, as many as uvs.
+    if (!s.uv1.empty()) part["uvs1"] = make_buffer(surface.uvs1, BufferType::vec2);
     // Consumers treat missing colors as opaque white.
     if (std::any_of(surface.colors.begin(), surface.colors.end(), [](uint32_t color) { return color != 0xffffffffu; }))
       part["colors"] = make_buffer(surface.colors, BufferType::u32);
@@ -646,6 +687,12 @@ Json compose_scene(const UsdStageRefPtr& stage, uint64_t revision) {
         }
         if (auto st = UsdGeomPrimvarsAPI(mesh).GetPrimvar(TfToken("st"))) {
           st.ComputeFlattened(&source.uv, time); source.uv_interpolation = st.GetInterpolation();
+        }
+        // The second texture coordinate set: primvars:st1, as the toolkit's
+        // model import writes it. Kept in the mesh as authored either way.
+        if (auto st1 = UsdGeomPrimvarsAPI(mesh).GetPrimvar(TfToken("st1"))) {
+          if (st1.ComputeFlattened(&source.uv1, time)) source.uv1_interpolation = st1.GetInterpolation();
+          else source.uv1.clear();
         }
         if (auto color = UsdGeomPrimvarsAPI(mesh).FindPrimvarWithInheritance(TfToken("displayColor"))) {
           color.ComputeFlattened(&source.colors, time); source.color_interpolation = color.GetInterpolation();

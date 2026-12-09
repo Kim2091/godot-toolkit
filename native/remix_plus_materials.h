@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <stdexcept>
@@ -22,6 +23,7 @@ using Json = nlohmann::json;
 // here so the worker builds against headers that predate it. A named export.
 using QueryStructSupportFn = remixapi_ErrorCode(REMIXAPI_CALL*)(uint32_t function, remixapi_StructType sType, uint32_t* out_revision);
 constexpr uint32_t function_create_material = 1;  // REMIXAPI_FUNCTION_CREATE_MATERIAL, a stable value
+constexpr uint32_t function_create_mesh = 2;      // REMIXAPI_FUNCTION_CREATE_MESH
 // Remix Plus's own material structs, laid out here as its dev line's remix_c.h
 // declares them, so the worker builds against headers that lack them (the int
 // line's, and older ones). A runtime that predates a struct ignores it.
@@ -54,9 +56,54 @@ struct ClearCoatExt {
   float pearlescentWeight;
   float pearlescentExponent;
 };
-#ifdef REMIX_PLUS_HEADER_MATERIAL_EXTS
+// The second texture coordinate set and the detail layers that read it
+// (documentation/SecondaryTexcoordLayers.md on the dev line). One named export,
+// remixapi_GetSecondaryTexcoordVersion, covers all three: revision 1 has the
+// set and the layers, revision 2 adds the vertex colour weights.
+// remixapi_MeshInfoSecondaryTexcoordEXT, on remixapi_MeshInfo.
+constexpr auto secondary_texcoord_type = remixapi_StructType(0x4E560008);
+struct SurfaceSecondaryTexcoord { const remixapi_Float2D* texcoords_values; uint64_t texcoords_count; };
+struct SecondaryTexcoordExt {
+  remixapi_StructType sType;
+  void* pNext;
+  const SurfaceSecondaryTexcoord* surfaces_values;
+  uint32_t surfaces_count;
+};
+// remixapi_MaterialInfoOpaqueDetailLayersEXT, opaque only.
+constexpr auto detail_layers_type = remixapi_StructType(0x4E560009);
+struct DetailLayersExt {
+  remixapi_StructType sType;
+  void* pNext;
+  remixapi_Path detailNormalTexture;
+  float detailNormalStrength;               // 0..1
+  remixapi_Float2D detailNormalTexcoordScale;  // (0, 0) is read as (1, 1).
+  remixapi_Path layerMaskTexture;
+  uint32_t layerMaskChannel;                // 0 red, 1 green, 2 blue, 3 alpha
+  float layerMaskStrength;                  // 0..1
+  remixapi_Float3D layerAlbedo;             // gamma
+  float layerRoughness;                     // perceptual
+  float layerMetallic;
+  remixapi_Float2D layerTexcoordScale;      // (0, 0) is read as (1, 1).
+};
+// remixapi_MaterialInfoOpaqueDetailLayerWeightsEXT, beside the detail layers.
+constexpr auto detail_layer_weights_type = remixapi_StructType(0x4E56000B);
+constexpr uint32_t detail_weight_detail_normal = 1u << 0;      // REMIXAPI_DETAIL_LAYER_WEIGHT_FLAG_DETAIL_NORMAL
+constexpr uint32_t detail_weight_layer_threshold = 1u << 1;    // REMIXAPI_DETAIL_LAYER_WEIGHT_FLAG_LAYER_MASK_THRESHOLD
+struct DetailLayerWeightsExt {
+  remixapi_StructType sType;
+  void* pNext;
+  uint32_t flags;
+  uint32_t detailNormalWeightChannel;
+  uint32_t layerMaskWeightChannel;
+  float layerMaskEdgeWidth;                 // 0..1
+};
+// remixapi_MaterialInfoOpaqueSkyLitParticleEXT (dev batch and int line alike),
+// opaque only; its version export is remixapi_GetSkyLitParticleMaterialVersion.
+constexpr auto sky_lit_particle_type = remixapi_StructType(0x4E56000D);
+struct SkyLitParticleExt { remixapi_StructType sType; void* pNext; remixapi_Bool skyLitParticle; };
 #define REMIX_PLUS_SAME_FIELD(local, header, field) \
   static_assert(offsetof(local, field) == offsetof(header, field) && sizeof(local::field) == sizeof(header::field), #header "::" #field)
+#ifdef REMIX_PLUS_HEADER_MATERIAL_EXTS
 static_assert(sizeof(SpriteSheetExt) == sizeof(remixapi_MaterialInfoSpriteSheetEXT) && sprite_sheet_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_SPRITE_SHEET_EXT);
 REMIX_PLUS_SAME_FIELD(SpriteSheetExt, remixapi_MaterialInfoSpriteSheetEXT, emissionAnimatedOnly);
 static_assert(sizeof(TextureTransformExt) == sizeof(remixapi_MaterialInfoTextureTransformEXT) && texture_transform_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_TEXTURE_TRANSFORM_EXT);
@@ -72,8 +119,37 @@ REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, cle
 REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, pearlescentColor);
 REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, pearlescentWeight);
 REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, pearlescentExponent);
-#undef REMIX_PLUS_SAME_FIELD
+// The dev line's headers that declare the three structs above also declare the
+// second texture coordinate set and the detail layers.
+static_assert(sizeof(SecondaryTexcoordExt) == sizeof(remixapi_MeshInfoSecondaryTexcoordEXT) && secondary_texcoord_type == REMIXAPI_STRUCT_TYPE_MESH_INFO_SECONDARY_TEXCOORD_EXT);
+static_assert(sizeof(SurfaceSecondaryTexcoord) == sizeof(remixapi_MeshInfoSurfaceSecondaryTexcoord));
+REMIX_PLUS_SAME_FIELD(SurfaceSecondaryTexcoord, remixapi_MeshInfoSurfaceSecondaryTexcoord, texcoords_count);
+REMIX_PLUS_SAME_FIELD(SecondaryTexcoordExt, remixapi_MeshInfoSecondaryTexcoordEXT, surfaces_values);
+REMIX_PLUS_SAME_FIELD(SecondaryTexcoordExt, remixapi_MeshInfoSecondaryTexcoordEXT, surfaces_count);
+static_assert(sizeof(DetailLayersExt) == sizeof(remixapi_MaterialInfoOpaqueDetailLayersEXT) && detail_layers_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_DETAIL_LAYERS_EXT);
+REMIX_PLUS_SAME_FIELD(DetailLayersExt, remixapi_MaterialInfoOpaqueDetailLayersEXT, detailNormalTexture);
+REMIX_PLUS_SAME_FIELD(DetailLayersExt, remixapi_MaterialInfoOpaqueDetailLayersEXT, detailNormalStrength);
+REMIX_PLUS_SAME_FIELD(DetailLayersExt, remixapi_MaterialInfoOpaqueDetailLayersEXT, detailNormalTexcoordScale);
+REMIX_PLUS_SAME_FIELD(DetailLayersExt, remixapi_MaterialInfoOpaqueDetailLayersEXT, layerMaskTexture);
+REMIX_PLUS_SAME_FIELD(DetailLayersExt, remixapi_MaterialInfoOpaqueDetailLayersEXT, layerMaskChannel);
+REMIX_PLUS_SAME_FIELD(DetailLayersExt, remixapi_MaterialInfoOpaqueDetailLayersEXT, layerMaskStrength);
+REMIX_PLUS_SAME_FIELD(DetailLayersExt, remixapi_MaterialInfoOpaqueDetailLayersEXT, layerAlbedo);
+REMIX_PLUS_SAME_FIELD(DetailLayersExt, remixapi_MaterialInfoOpaqueDetailLayersEXT, layerRoughness);
+REMIX_PLUS_SAME_FIELD(DetailLayersExt, remixapi_MaterialInfoOpaqueDetailLayersEXT, layerMetallic);
+REMIX_PLUS_SAME_FIELD(DetailLayersExt, remixapi_MaterialInfoOpaqueDetailLayersEXT, layerTexcoordScale);
+static_assert(sizeof(DetailLayerWeightsExt) == sizeof(remixapi_MaterialInfoOpaqueDetailLayerWeightsEXT) && detail_layer_weights_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_DETAIL_LAYER_WEIGHTS_EXT);
+REMIX_PLUS_SAME_FIELD(DetailLayerWeightsExt, remixapi_MaterialInfoOpaqueDetailLayerWeightsEXT, flags);
+REMIX_PLUS_SAME_FIELD(DetailLayerWeightsExt, remixapi_MaterialInfoOpaqueDetailLayerWeightsEXT, detailNormalWeightChannel);
+REMIX_PLUS_SAME_FIELD(DetailLayerWeightsExt, remixapi_MaterialInfoOpaqueDetailLayerWeightsEXT, layerMaskWeightChannel);
+REMIX_PLUS_SAME_FIELD(DetailLayerWeightsExt, remixapi_MaterialInfoOpaqueDetailLayerWeightsEXT, layerMaskEdgeWidth);
+static_assert(detail_weight_detail_normal == REMIXAPI_DETAIL_LAYER_WEIGHT_FLAG_DETAIL_NORMAL && detail_weight_layer_threshold == REMIXAPI_DETAIL_LAYER_WEIGHT_FLAG_LAYER_MASK_THRESHOLD);
 #endif
+// Headers with the sky-lit particle struct (the dev batch's and the int line's).
+#ifdef REMIX_PLUS_HEADER_SKY_LIT_PARTICLE
+static_assert(sizeof(SkyLitParticleExt) == sizeof(remixapi_MaterialInfoOpaqueSkyLitParticleEXT) && sky_lit_particle_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SKY_LIT_PARTICLE_EXT);
+REMIX_PLUS_SAME_FIELD(SkyLitParticleExt, remixapi_MaterialInfoOpaqueSkyLitParticleEXT, skyLitParticle);
+#endif
+#undef REMIX_PLUS_SAME_FIELD
 
 // How the worker learnt that the runtime reads a struct.
 enum class Source { none, query, version_export, unchecked };
@@ -95,6 +171,12 @@ struct KnownStruct {
   // Chained before any detection existed and kept so: runtimes that predate the
   // struct ignore it. Such a struct is sent unless the runtime reports a revision.
   bool unchecked;
+  // The QueryStructSupport function that takes it.
+  uint32_t function = function_create_material;
+  // The export's revision that brought the struct: the struct's own revision is
+  // the export's minus this plus one (the detail layer weights came with
+  // remixapi_GetSecondaryTexcoordVersion 2).
+  uint32_t export_revision = 1;
 };
 inline const std::vector<KnownStruct>& material_structs() {
   static const std::vector<KnownStruct> structs{
@@ -102,7 +184,11 @@ inline const std::vector<KnownStruct>& material_structs() {
     {"albedo_tint", REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT, "remixapi_GetMaterialAlbedoTintVersion", false},
     {"texture_transform", texture_transform_type, nullptr, true},
     {"clear_coat", clear_coat_type, "remixapi_GetClearCoatMaterialVersion", false},
-    {"spec_gloss", REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT, "remixapi_GetSpecGlossMaterialVersion", false}};
+    {"spec_gloss", REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT, "remixapi_GetSpecGlossMaterialVersion", false},
+    {"secondary_texcoord", secondary_texcoord_type, "remixapi_GetSecondaryTexcoordVersion", false, function_create_mesh},
+    {"detail_layers", detail_layers_type, "remixapi_GetSecondaryTexcoordVersion", false},
+    {"detail_layer_weights", detail_layer_weights_type, "remixapi_GetSecondaryTexcoordVersion", false, function_create_material, 2},
+    {"sky_lit_particle", sky_lit_particle_type, "remixapi_GetSkyLitParticleMaterialVersion", false}};
   return structs;
 }
 
@@ -142,10 +228,10 @@ inline Support detect(QueryStructSupportFn query, const std::function<uint32_t(c
   for (const auto& known : material_structs()) {
     Support::Entry entry;
     uint32_t revision = 0;
-    if (query && query(function_create_material, known.type, &revision) == REMIXAPI_ERROR_CODE_SUCCESS)
+    if (query && query(known.function, known.type, &revision) == REMIXAPI_ERROR_CODE_SUCCESS)
       entry = {revision, Source::query};
-    else if (known.version_export && version && (revision = version(known.version_export)) >= 1)
-      entry = {revision, Source::version_export};
+    else if (known.version_export && version && (revision = version(known.version_export)) >= known.export_revision)
+      entry = {revision - known.export_revision + 1, Source::version_export};
     else if (known.unchecked)
       entry = {1, Source::unchecked};
     if (entry.source != Source::none) support.structs[uint32_t(known.type)] = entry;
@@ -165,6 +251,11 @@ struct MaterialChain {
   TextureTransformExt texture_transform{};
   ClearCoatExt clear_coat{};
   remixapi_MaterialInfoOpaqueSpecGlossEXT spec_gloss{};
+  DetailLayersExt detail_layers{};
+  DetailLayerWeightsExt detail_layer_weights{};
+  SkyLitParticleExt sky_lit_particle{};
+  // The detail layers' texture paths, which detail_layers points into.
+  std::wstring detail_normal_path, layer_mask_path;
   // The structs in the order link() chains them, each in front of the previous.
   std::vector<remixapi_StructType> order;
   MaterialChain() = default;
@@ -179,6 +270,9 @@ struct MaterialChain {
       else if (type == texture_transform_type) chain(texture_transform);
       else if (type == clear_coat_type) chain(clear_coat);
       else if (type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT) chain(spec_gloss);
+      else if (type == detail_layers_type) chain(detail_layers);
+      else if (type == detail_layer_weights_type) chain(detail_layer_weights);
+      else if (type == sky_lit_particle_type) chain(sky_lit_particle);
     }
   }
 };
@@ -238,7 +332,84 @@ inline void fill_material(const Json& material, const Support& support, Material
     x.specularTint = {unit(tint[0], 0), unit(tint[1], 0), unit(tint[2], 0)};
     add(x, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT);
   }
+  // The detail layers read the mesh's second texture coordinate set (or its
+  // first, without one). Their weights go only beside them.
+  if (const auto d = plus.find("detail_layers"); d != plus.end() && support.reads(detail_layers_type)) {
+    auto& x = out.detail_layers;
+    const auto scale = [](const Json& v) {
+      const auto pair = v.is_array() && v.size() == 2 ? v : Json::array({1, 1});
+      return remixapi_Float2D{finite(pair[0].is_number() ? pair[0].get<float>() : 1.f, 1, -65504, 65504),
+                              finite(pair[1].is_number() ? pair[1].get<float>() : 1.f, 1, -65504, 65504)};
+    };
+    out.detail_normal_path = std::filesystem::u8path(d->value("detail_normal_texture", std::string())).wstring();
+    out.layer_mask_path = std::filesystem::u8path(d->value("layer_mask_texture", std::string())).wstring();
+    x.detailNormalTexture = out.detail_normal_path.c_str();
+    x.detailNormalStrength = unit(d->value("detail_normal_strength", Json(0.f)), 0);
+    x.detailNormalTexcoordScale = scale(d->value("detail_normal_texcoord_scale", Json::array({1, 1})));
+    x.layerMaskTexture = out.layer_mask_path.c_str();
+    x.layerMaskChannel = uint32_t(std::clamp(d->value("layer_mask_channel", 0), 0, 3));
+    x.layerMaskStrength = unit(d->value("layer_mask_strength", Json(0.f)), 0);
+    const auto albedo = d->value("layer_albedo", Json::array({0, 0, 0}));
+    x.layerAlbedo = albedo.size() == 3 ? remixapi_Float3D{unit(albedo[0], 0), unit(albedo[1], 0), unit(albedo[2], 0)} : remixapi_Float3D{0, 0, 0};
+    x.layerRoughness = unit(d->value("layer_roughness", Json(.5f)), .5f);
+    x.layerMetallic = unit(d->value("layer_metallic", Json(0.f)), 0);
+    x.layerTexcoordScale = scale(d->value("layer_texcoord_scale", Json::array({1, 1})));
+    add(x, detail_layers_type);
+    if (const auto w = plus.find("detail_layer_weights"); w != plus.end() && support.reads(detail_layer_weights_type)) {
+      auto& y = out.detail_layer_weights;
+      y.flags = (w->value("detail_normal", false) ? detail_weight_detail_normal : 0u) |
+                (w->value("layer_mask_threshold", false) ? detail_weight_layer_threshold : 0u);
+      y.detailNormalWeightChannel = uint32_t(std::clamp(w->value("detail_normal_channel", 0), 0, 3));
+      y.layerMaskWeightChannel = uint32_t(std::clamp(w->value("layer_mask_channel", 0), 0, 3));
+      y.layerMaskEdgeWidth = unit(w->value("edge_width", Json(0.f)), 0);
+      if (y.flags) add(y, detail_layer_weights_type);
+    }
+  }
+  if (plus.value("sky_lit_particle", false) && support.reads(sky_lit_particle_type)) {
+    out.sky_lit_particle.skyLitParticle = 1;
+    add(out.sky_lit_particle, sky_lit_particle_type);
+  }
 }
+
+// The second texture coordinate set of a mesh's surfaces
+// (remixapi_MeshInfoSecondaryTexcoordEXT), for the detail layers. Keep it at a
+// stable address while the mesh is created: link() chains pointers to it.
+struct MeshSecondaryTexcoords {
+  std::vector<std::vector<remixapi_Float2D>> texcoords;  // per surface; empty: none
+  std::vector<SurfaceSecondaryTexcoord> surfaces;
+  SecondaryTexcoordExt ext{};
+  MeshSecondaryTexcoords() = default;
+  MeshSecondaryTexcoords(const MeshSecondaryTexcoords&) = delete;
+  MeshSecondaryTexcoords& operator=(const MeshSecondaryTexcoords&) = delete;
+  // One call per surface, in the mesh's surface order. uvs: the surface's uvs1
+  // buffer (two floats per vertex, V as USD stores it), or empty for none. A
+  // count that does not match the surface's vertices gives the surface none, as
+  // the runtime would read it.
+  void add(const std::vector<float>& uvs, size_t vertex_count) {
+    texcoords.emplace_back();
+    if (uvs.size() != vertex_count * 2) return;
+    auto& out = texcoords.back();
+    out.reserve(vertex_count);
+    for (size_t v = 0; v < vertex_count; ++v) {
+      const float u = std::isfinite(uvs[v * 2]) ? uvs[v * 2] : 0.f, w = std::isfinite(uvs[v * 2 + 1]) ? uvs[v * 2 + 1] : 0.f;
+      // V flipped as for the first set: USD's V runs the other way from the runtime's.
+      out.push_back({u, 1.f - w});
+    }
+  }
+  bool any() const { return std::any_of(texcoords.begin(), texcoords.end(), [](const auto& t) { return !t.empty(); }); }
+  // Chains the set in front of info's chain when a surface has one and the
+  // runtime reads it. Returns whether it did.
+  template<typename Info> bool link(Info& info, const Support& support) {
+    if (!any() || !support.reads(secondary_texcoord_type)) return false;
+    surfaces.clear();
+    for (const auto& t : texcoords) surfaces.push_back({t.empty() ? nullptr : t.data(), uint64_t(t.size())});
+    ext.sType = secondary_texcoord_type;
+    ext.surfaces_values = surfaces.data();
+    ext.surfaces_count = uint32_t(surfaces.size());
+    ext.pNext = info.pNext; info.pNext = &ext;
+    return true;
+  }
+};
 
 // Runtime options a runtime may not have (a newer Remix Plus option on an older
 // runtime, or one a newer runtime dropped). SetConfigVariable answers

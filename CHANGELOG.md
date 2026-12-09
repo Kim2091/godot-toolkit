@@ -6,3 +6,16 @@
 
 - The Remix Logic catalogue is the runtime's from `tmp/20261208-dev-batch` at `6312d34d`: 80 components and 1671
   options, with `rtx.particles.skyAmbientScale` new.
+- Meshes keep a second texture coordinate set (`primvars:st1`): model import writes a model's second UV channel, the
+  scene JSON carries it as `uvs1`, and the Remix Plus worker sends it as `remixapi_MeshInfoSecondaryTexcoordEXT`.
+- Detail layers (a detail normal map and a masked layer on the second set, with vertex colour weights) on opaque
+  materials, sent to the viewport as `remixapi_MaterialInfoOpaqueDetailLayersEXT` and its weights struct. The runtime
+  does not read them from a mod yet; the USD names are a proposal.
+- Sky-lit particles reach the viewport (`remixapi_MaterialInfoOpaqueSkyLitParticleEXT`); the tooltip no longer says they
+  do nothing.
+- Light gobos: the 24 `inputs:shaping:gobo:*` attributes on sphere lights (in game only).
+- The integration line's material inputs, marked "Remix Plus (upcoming)": the energy-conserving BSDF and its OpenPBR
+  inputs, the rest of the OpenPBR coat, fuzz, the film IOR, dielectric specular and specular occlusion.
+- The displacement tooltips mention `rtx.displacement.enableWorldUnitDepth`.
+- A field enabled by a texture or a number (a gobo by its texture, the weights by a layer's strength) no longer breaks
+  the inspector.
