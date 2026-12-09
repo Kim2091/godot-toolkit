@@ -9,6 +9,8 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <tuple>
+#include <vector>
 #include <pxr/base/tf/errorMark.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usdGeom/primvarsAPI.h>
@@ -228,12 +230,30 @@ int main() {
     set(doc, shader, "inputs:sky_lit_particle", true);
     check(captured_material(doc.scene())["remix_plus"]["sky_lit_particle"] == true, "Sky-lit particles reach the viewport");
 
-    // 5. The integration line's inputs: authorable, said to be upcoming, and the
+    // 5. The energy-conserving BSDF's opt-in and base inputs (its draft dev port,
+    // dxvk-remix 254ab22c), the integration line's other inputs, and dev's
+    // dielectric specular and specular occlusion: authorable, labelled, and the
     // viewport's material does not change.
     {
       const auto before = captured_material(doc.scene());
       for (const char* name : {"inputs:bsdf_model", "inputs:base_diffuse_roughness", "inputs:specular_weight", "inputs:specular_color",
-                               "inputs:specular_ior", "inputs:clear_coat_color", "inputs:clear_coat_ior", "inputs:clear_coat_darkening",
+                               "inputs:specular_ior"}) {
+        const auto f = field(doc, shader, name);
+        check(!f.is_null() && !f.contains("upcoming") && f["needs_bsdf"] == true && f["previewed"] == false &&
+                f["runtimes"] == Json::array({"remix_plus"}) &&
+                f["tooltip"].get<std::string>().find("energy-conserving BSDF only") != std::string::npos,
+              std::string(name) + " needs Remix Plus with the energy-conserving BSDF");
+      }
+      // 254ab22c's LIST_OPAQUE_MATERIAL_CONSTANTS: types, ranges and defaults.
+      for (const auto& [name, type, minimum, maximum, fallback] : std::vector<std::tuple<const char*, const char*, double, double, Json>>{
+             {"inputs:bsdf_model", "int", 0, 1, 0}, {"inputs:specular_weight", "float", 0, 1, 1.f},
+             {"inputs:specular_color", "color3f", 0, 1, Json::array({1, 1, 1})}, {"inputs:specular_ior", "float", 1, 3, 1.5f},
+             {"inputs:base_diffuse_roughness", "float", 0, 1, 0.f}}) {
+        const auto f = field(doc, shader, name);
+        check(f["type"] == type && f["default"] == fallback && (f["control"] == "choice" || (f["min"] == minimum && f["max"] == maximum)),
+              std::string(name) + " has the runtime's type, range and default");
+      }
+      for (const char* name : {"inputs:clear_coat_color", "inputs:clear_coat_ior", "inputs:clear_coat_darkening",
                                "inputs:clear_coat_weight_texture", "inputs:clear_coat_weight_texture_channel", "inputs:clear_coat_roughness_ramp_min",
                                "inputs:clear_coat_roughness_ramp_max", "inputs:fuzz_weight", "inputs:fuzz_color", "inputs:fuzz_roughness"}) {
         const auto f = field(doc, shader, name);
@@ -262,6 +282,9 @@ int main() {
       set(doc, shader, "inputs:fuzz_color", Json::array({0.2, 0.3, 0.9}));
       set(doc, shader, "inputs:specular_occlusion_constant", 0.4);
       set(doc, shader, "inputs:dielectric_specular", Json::array({0.08, 0.08, 0.08}));
+      set(doc, shader, "inputs:specular_ior", 1.33);
+      set(doc, shader, "inputs:specular_color", Json::array({0.9, 0.8, 0.7}));
+      set(doc, shader, "inputs:dielectric_specular_direct_only", true);
       check(refused([&] { set(doc, shader, "inputs:bsdf_model", 2); }), "bsdf_model takes 0 or 1");
       check(captured_material(doc.scene()) == before, "Upcoming inputs leave the viewport's material unchanged");
       check(field(doc, shader, "inputs:bsdf_model")["value"] == 1 && field(doc, shader, "inputs:bsdf_model")["overridden"] == true,
@@ -319,7 +342,9 @@ int main() {
     doc.package(root / "package");
     const auto packaged = folder_text(root / "package");
     for (const char* text : {"inputs:detail_normal_strength = 0.7", "inputs:layer_mask_channel = 3", "inputs:detail_normal_vertex_weight = 1",
-                             "inputs:sky_lit_particle = 1", "int inputs:bsdf_model = 1", "inputs:fuzz_weight = 0.6", "inputs:shaping:gobo:wrap_mode = \"repeat\"",
+                             "inputs:sky_lit_particle = 1", "int inputs:bsdf_model = 1", "float inputs:specular_ior = 1.33",
+                             "color3f inputs:specular_color = (0.9", "color3f inputs:dielectric_specular = (0.08", "bool inputs:dielectric_specular_direct_only = 1",
+                             "float inputs:specular_occlusion_constant = 0.4", "inputs:fuzz_weight = 0.6", "inputs:shaping:gobo:wrap_mode = \"repeat\"",
                              "primvars:st1"})
       check(packaged.find(text) != std::string::npos, std::string("The packaged mod keeps ") + text);
     check(errors.IsClean(), "USD reported errors");

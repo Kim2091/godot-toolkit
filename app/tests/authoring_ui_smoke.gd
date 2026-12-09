@@ -141,8 +141,10 @@ func run() -> void:
 		not note_of.call("inputs:layer_mask_vertex_threshold").contains("Not shown") and note_of.call("inputs:detail_normal_strength").contains("API only"),
 		"A dev runtime with the second texture coordinate set shows the detail layers (still API only in game) and sky-lit particles")
 	check(dimmed.call("inputs:bsdf_model") and dimmed.call("inputs:fuzz_weight") and dimmed.call("inputs:specular_occlusion_constant"),
-		"Integration-line inputs stay dimmed: the viewport does not send them")
-	check(inspector.controls[shader + "inputs:bsdf_model"].reset.get_parent().get_child(0).tooltip_text.contains("upcoming"), "Integration-line inputs say they are upcoming")
+		"BSDF, integration-line and in-game-only inputs stay dimmed: the viewport does not send them")
+	check(note_of.call("inputs:fuzz_weight").contains("upcoming"), "Integration-line inputs say they are upcoming")
+	check(note_of.call("inputs:bsdf_model").contains("energy-conserving BSDF (in review") and not note_of.call("inputs:bsdf_model").contains("upcoming"),
+		"The BSDF's opt-in says it needs Remix Plus with the energy-conserving BSDF")
 	check(inspector.controls[shader + "inputs:clear_coat_weight"].widget.editable, "Dimmed fields stay editable")
 	inspector.set_runtime("", {})
 	app._select(light)

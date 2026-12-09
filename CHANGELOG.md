@@ -23,6 +23,10 @@
   `api_only`: the inspector dims them for every renderer and says "API only".
 - Dielectric specular and specular occlusion are no longer "upcoming": Remix Plus dev reads them from a mod (API 1.10
   and 1.11, behind `rtx.hostImport.enableMaterialDielectricSpecular` and `rtx.specularOcclusion.enable`). In game only.
+- The energy-conserving BSDF's opt-in (`inputs:bsdf_model`) and OpenPBR base inputs (`base_diffuse_roughness`,
+  `specular_weight/_color/_ior`) follow its draft dev port (dxvk-remix 254ab22c): no longer "upcoming", labelled as
+  needing a Remix Plus build with the energy-conserving BSDF. `bsdf_model` 0 reads "Runtime's choice" (it keeps the
+  runtime's mode), and the Specular Color tooltip no longer promises the F82 metal tint (a later step).
 - The displacement tooltips mention `rtx.displacement.enableWorldUnitDepth`.
 - A field enabled by a texture or a number (a gobo by its texture, the weights by a layer's strength) no longer breaks
   the inspector.

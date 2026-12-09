@@ -90,6 +90,20 @@ Json fields_for(const UsdPrim& selected) {
     field["tooltip"] = tooltip + " Remix Plus (upcoming): only its integration line reads it so far, not its dev line; the viewport does not show it.";
     return field;
   };
+  // The energy-conserving BSDF's opt-in and OpenPBR base inputs, as its port to the
+  // dev line reads them (dxvk-remix 254ab22c, "per-material opt-in and OpenPBR base
+  // inputs (USD)", a draft pull request, not on dev yet): names, types, ranges and
+  // defaults below are that commit's LIST_OPAQUE_MATERIAL_CONSTANTS. They do
+  // something only in a Remix Plus build that has the BSDF; the viewport does not
+  // send them.
+  auto needs_bsdf = [&](Json& field, const std::string& tooltip) -> Json& {
+    remix_plus(field);
+    field["needs_bsdf"] = true;
+    field["previewed"] = false;
+    field["tooltip"] = tooltip + " Remix Plus with the energy-conserving BSDF only: it is in review, not in Remix Plus's dev builds yet."
+                                 " The viewport does not show it.";
+    return field;
+  };
   if (UsdGeomImageable(selected)) {
     auto& visibility = add("visibility", "Visibility", "Object", "token", "inherited");
     choices(visibility, {"inherited", "invisible"}, {"Visible", "Hidden"});
@@ -478,22 +492,22 @@ Json fields_for(const UsdPrim& selected) {
                 "Equal values (both 0 by default) turn the ramp off. ") + coat_only);
   upcoming(add("inputs:clear_coat_roughness_ramp_max", "Coat From Roughness: None Above", "Clear Coat", "float", 0.f, 0, 1),
     std::string("Where the coat from the base's roughness has faded out. ") + coat_only);
-  // The energy-conserving BSDF and its OpenPBR inputs (int line,
-  // documentation/EnergyConservingBsdf.md).
+  // The energy-conserving BSDF: its opt-in and OpenPBR base inputs as its dev port
+  // reads them (needs_bsdf), then fuzz, which only the int line reads so far.
   {
     auto& model = add("inputs:bsdf_model", "BSDF Model", "Energy-conserving BSDF", "int", 0);
-    choices(model, {0, 1}, {"Legacy", "Energy-conserving"});
-    upcoming(model, "Opts the material in to the energy-conserving BSDF (OpenPBR's base, specular, coat and fuzz). The game's runtime must have "
-                    "rtx.opaqueMaterial.energyConservingBsdf.mode at Opt-in (1); at All (2) every material uses it and this has no effect.");
+    choices(model, {0, 1}, {"Runtime's choice", "Energy-conserving (opt in)"});
+    needs_bsdf(model, "Opts the material in to the energy-conserving BSDF, which keeps rough materials from losing or gaining light. "
+                      "Acts when the runtime's rtx.opaqueMaterial.energyConservingBsdf.mode is 'Opt-in materials only' (1); "
+                      "at 'All opaque materials' (2) every opaque material uses it, and at 'Legacy' (0) none does.");
     constexpr const char* bsdf_only = "Applies only where the energy-conserving BSDF shades the material.";
-    upcoming(add("inputs:base_diffuse_roughness", "Diffuse Roughness", "Energy-conserving BSDF", "float", 0.f, 0, 1),
+    needs_bsdf(add("inputs:base_diffuse_roughness", "Diffuse Roughness", "Energy-conserving BSDF", "float", 0.f, 0, 1),
       std::string("The diffuse lobe's roughness (energy-preserving Oren-Nayar): 0 is Lambert, higher flattens it, like clay or dust. ") + bsdf_only);
-    upcoming(add("inputs:specular_weight", "Specular Weight", "Energy-conserving BSDF", "float", 1.f, 0, 1),
+    needs_bsdf(add("inputs:specular_weight", "Specular Weight", "Energy-conserving BSDF", "float", 1.f, 0, 1),
       std::string("Scales the dielectric reflection: F0 = weight * color * ((IOR - 1) / (IOR + 1))^2, 0.04 with the defaults. ") + bsdf_only);
-    upcoming(add("inputs:specular_color", "Specular Color", "Energy-conserving BSDF", "color3f", {1, 1, 1}, 0, 1, "color"),
-      std::string("Tints the dielectric reflection; on metals it is the F82 edge tint while the runtime's "
-                  "rtx.opaqueMaterial.energyConservingBsdf.enableMetalTint is on. ") + bsdf_only);
-    upcoming(add("inputs:specular_ior", "Specular Index of Refraction", "Energy-conserving BSDF", "float", 1.5f, 1, 3),
+    needs_bsdf(add("inputs:specular_color", "Specular Color", "Energy-conserving BSDF", "color3f", {1, 1, 1}, 0, 1, "color"),
+      std::string("Tints the dielectric reflection. ") + bsdf_only);
+    needs_bsdf(add("inputs:specular_ior", "Specular Index of Refraction", "Energy-conserving BSDF", "float", 1.5f, 1, 3),
       std::string("The dielectric's index of refraction: 1.5 gives F0 0.04, 1.33 water, 2.4 diamond. ") + bsdf_only);
     upcoming(add("inputs:fuzz_weight", "Fuzz Weight", "Fuzz", "float", 0.f, 0, 1),
       std::string("A sheen of fibres over the coat and base, for cloth, velvet and dust. 0 turns it off. ") + bsdf_only);
