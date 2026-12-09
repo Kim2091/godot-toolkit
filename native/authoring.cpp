@@ -614,15 +614,14 @@ Json fields_for(const UsdPrim& selected) {
   remix_plus(add("inputs:dlss_control_mask_intensity", "Mask Intensity", "DLSS", "float", 1.f, 0, 1))["enabled_by"] = "inputs:enable_dlss_control_mask";
   remix_plus(add("inputs:dlss_control_mask_tone_strength", "Tone Strength", "DLSS", "float", 0.3f, 0, 1))["enabled_by"] = "inputs:enable_dlss_control_mask";
   remix_plus(add("inputs:dlss_control_mask_structural_strength", "Structural Strength", "DLSS", "float", 0.7f, 0, 1))["enabled_by"] = "inputs:enable_dlss_control_mask";
-  // sky_lit_particle: both Remix Plus lines read the input from a mod, and the
-  // shader path that uses it is on again in their batches (RESOLVE_SKY_LIT_PARTICLES,
-  // tmp/20261208-dev-batch and -int-batch). The viewport sends it through
+  // sky_lit_particle: Remix Plus dev reads the input from a mod, and the shader
+  // path that uses it is on (RESOLVE_SKY_LIT_PARTICLES, dev @ f65f308e). The viewport sends it through
   // remixapi_MaterialInfoOpaqueSkyLitParticleEXT where the runtime reads it.
   auto& sky_lit = remix_plus(toggle("inputs:sky_lit_particle", "Sky-lit Particle", "Particles"), "sky_lit_particle");
   sky_lit["tooltip"] = "A particle that also takes the sky's light (NUMOS, clouds included), scaled by rtx.particles.skyAmbientScale, "
                        "for rain, snow or outdoor dust. Only for particles that see open sky: indoor smoke with it glows in the sky's colour. "
-                       "Acts only where the material is drawn as a particle. Remix Plus (its dev and integration batches; released builds "
-                       "before them read it and do nothing).";
+                       "Acts only where the material is drawn as a particle. Remix Plus (its dev line; older builds read it "
+                       "and do nothing).";
   // Read by Remix Plus from the mod's USD in game; the viewport does not submit it.
   auto& secondary = remix_plus(texture("inputs:secondary_texture", "Secondary Texture", "Particles"));
   secondary["tooltip"] = "The second texture blended in when Remix bakes terrain. Remix Plus.";
