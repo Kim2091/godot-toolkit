@@ -120,8 +120,8 @@ func run() -> void:
 	var note_of := func(property: String) -> String: return inspector.controls[shader + property].reset.get_parent().get_child(0).tooltip_text
 	inspector.set_runtime("", {})
 	check(not dimmed.call("inputs:albedo_tint") and not dimmed.call("openremix:subsurface:weight"), "No renderer: nothing a mod sets is dimmed")
-	check(dimmed.call("inputs:clear_coat_weight") and dimmed.call("inputs:detail_normal_strength") and note_of.call("inputs:clear_coat_weight").contains("API only"),
-		"API-only inputs are dimmed and say so for every renderer")
+	check(dimmed.call("inputs:detail_normal_strength") and note_of.call("inputs:detail_normal_strength").contains("API only") and not dimmed.call("inputs:clear_coat_weight"),
+		"API-only inputs are dimmed and say so for every renderer; the clear coat, which a mod sets, is not")
 	inspector.set_runtime("openremix", {"renderer": "openremix"})
 	check(dimmed.call("inputs:albedo_tint") and dimmed.call("inputs:anisotropy") and not dimmed.call("openremix:subsurface:weight") and not dimmed.call("inputs:metallic_constant"),
 		"OpenRemix dims Remix Plus and Remix-only fields, not its own or shared ones")

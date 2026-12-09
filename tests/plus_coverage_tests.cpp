@@ -175,19 +175,22 @@ int main() {
           "Detail normal strength is a Remix Plus field carried by the detail layers struct");
     check(field(doc, shader, "inputs:layer_mask_vertex_threshold")["requires"] == "detail_layer_weights", "The weights need revision 2");
     check(field(doc, shader, "inputs:layer_mask_channel")["choices"] == Json::array({0, 1, 2, 3}), "The mask channel is a choice");
-    // Remix Plus dev reads none of these from a mod's USD, nor the clear coat and
-    // pearlescent inputs: only a plugin's API call sets them.
+    // Remix Plus dev reads none of these from a mod's USD: only a plugin's API
+    // call sets them.
     for (const char* name : {"inputs:detail_normal_texture", "inputs:detail_normal_strength", "inputs:detail_normal_texcoord_scale",
                              "inputs:layer_mask_texture", "inputs:layer_mask_channel", "inputs:layer_mask_strength", "inputs:layer_albedo",
                              "inputs:layer_roughness", "inputs:layer_metallic", "inputs:layer_texcoord_scale",
                              "inputs:detail_normal_vertex_weight", "inputs:detail_normal_vertex_weight_channel",
-                             "inputs:layer_mask_vertex_threshold", "inputs:layer_mask_vertex_threshold_channel", "inputs:layer_mask_edge_width",
-                             "inputs:clear_coat_weight", "inputs:clear_coat_roughness", "inputs:pearlescent_color", "inputs:pearlescent_weight",
-                             "inputs:pearlescent_exponent"})
+                             "inputs:layer_mask_vertex_threshold", "inputs:layer_mask_vertex_threshold_channel", "inputs:layer_mask_edge_width"})
       check(field(doc, shader, name)["api_only"] == true, std::string(name) + " is marked API only");
+    // Dev 1ee4a2c reads the clear coat and pearlescent inputs from a mod too.
     for (const char* name : {"inputs:albedo_tint", "inputs:texture_scale", "inputs:sky_lit_particle", "inputs:dielectric_specular",
-                             "inputs:specular_occlusion_constant", "inputs:bsdf_model"})
+                             "inputs:specular_occlusion_constant", "inputs:bsdf_model", "inputs:clear_coat_weight", "inputs:clear_coat_roughness",
+                             "inputs:pearlescent_color", "inputs:pearlescent_weight", "inputs:pearlescent_exponent"})
       check(!field(doc, shader, name).contains("api_only"), std::string(name) + " is read from a mod");
+    check(field(doc, shader, "inputs:clear_coat_roughness")["default"] == 0.05f && field(doc, shader, "inputs:clear_coat_weight")["requires"] == "clear_coat" &&
+            field(doc, shader, "inputs:pearlescent_exponent")["min"] == 0.1 && field(doc, shader, "inputs:pearlescent_exponent")["default"] == 3.f,
+          "The clear coat and pearlescent inputs take dev's ranges and defaults");
     const auto texture = root / "project" / "detail_normal.dds";
     std::ofstream(texture, std::ios::binary) << "DDS ";
     set(doc, shader, "inputs:detail_normal_texture", texture.string());

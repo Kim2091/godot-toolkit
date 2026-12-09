@@ -248,7 +248,7 @@ Json material_json(const UsdShadeMaterial& material, Json& warnings) {
       if (authored(name)) {
         plus["clear_coat"] = {
             {"weight", attribute(shader, "inputs:clear_coat_weight", 0.0f)},
-            {"roughness", attribute(shader, "inputs:clear_coat_roughness", 0.0f)},
+            {"roughness", attribute(shader, "inputs:clear_coat_roughness", 0.05f)},
             {"pearlescent_color", triple(attribute(shader, "inputs:pearlescent_color", GfVec3f(0.f)))},
             {"pearlescent_weight", attribute(shader, "inputs:pearlescent_weight", 0.0f)},
             {"pearlescent_exponent", attribute(shader, "inputs:pearlescent_exponent", 3.0f)}};

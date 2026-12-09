@@ -127,7 +127,7 @@
           ],
           "pearlescent_exponent": 3.0,
           "pearlescent_weight": 0.5,
-          "roughness": 0.0,
+          "roughness": 0.05000000074505806,
           "weight": 0.75
         },
         "dlss_control_mask": {

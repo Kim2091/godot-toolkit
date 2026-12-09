@@ -314,7 +314,7 @@ inline void fill_material(const Json& material, const Support& support, Material
   if (const auto c = plus.find("clear_coat"); c != plus.end() && support.reads(clear_coat_type)) {
     auto& x = out.clear_coat;
     x.clearCoatWeight = unit(c->value("weight", Json(0.f)), 0);
-    x.clearCoatRoughness = unit(c->value("roughness", Json(0.f)), 0);
+    x.clearCoatRoughness = unit(c->value("roughness", Json(.05f)), .05f);
     const auto pearl = c->value("pearlescent_color", Json::array({0, 0, 0}));
     x.pearlescentColor = {unit(pearl[0], 0), unit(pearl[1], 0), unit(pearl[2], 0)};
     x.pearlescentWeight = unit(c->value("pearlescent_weight", Json(0.f)), 0);
