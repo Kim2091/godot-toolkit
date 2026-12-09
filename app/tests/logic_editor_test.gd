@@ -169,7 +169,7 @@ func run() -> void:
 	check(text(mod_path) == saved, "Undo and redo give the same text")
 
 	# Option names and game value keys complete from the runtime's catalogue.
-	check(editor.options.size() == 1676 and editor.game_values.size() == 13, "The catalogue's options and game values reach the editor: %d, %d" % [editor.options.size(), editor.game_values.size()])
+	check(editor.options.size() == 1785 and editor.game_values.size() == 13, "The catalogue's options and game values reach the editor: %d, %d" % [editor.options.size(), editor.game_values.size()])
 	editor.add_component(component("RtxOptionWriteNumber"), Vector2(0, 400))
 	var writer := editor.node("rtx_option_write_number")
 	check(writer != null and writer.completions.has("inputs:optionName"), "An option write completes its option name")

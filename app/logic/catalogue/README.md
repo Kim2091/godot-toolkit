@@ -1,8 +1,8 @@
 # Remix Logic component catalogue
 
 `lightspeed.trex.logic/*.ogn` are the component schemas of RTX Remix's logic graphs, copied unchanged from the Remix
-Plus runtime's dev line ([RemixProjGroup/dxvk-remix](https://github.com/RemixProjGroup/dxvk-remix) `dev` at
-`f65f308e`; `src/ogn/lightspeed.trex.logic/`). The runtime writes them from its component
+Plus runtime ([RemixProjGroup/dxvk-remix](https://github.com/RemixProjGroup/dxvk-remix) `dev` at
+`1ee4a2c`; `src/ogn/lightspeed.trex.logic/`). The runtime writes them from its component
 registry and a unit test keeps them equal to the C++ (`tests/rtx/unit/test_graph_documentation.cpp`). 80 components:
 70 older ones (the upstream set plus `GameValueReadBool` and `GameValueReadNumber`, which upstream
 RTX Remix does not have) and 10 newer Remix Plus ones: `RtxOptionWrite{Bool,Number,Vector2,Vector3,Color3,Color4}`,
@@ -11,7 +11,7 @@ that uses them does not load there.
 
 `remix-logic-catalogue.json` is the runtime's catalogue from the same commit (`src/ogn/remix-logic-catalogue.json`,
 written by `rtx_graph_catalogue_writer.cpp`): the same components, `meta.features` (option writes, game value writes,
-global graphs), every RTX option (1676 at that commit) with the class of write a graph may make to it (`blend`, `step`, `costly`,
+global graphs), every RTX option (1785 at that commit) with the class of write a graph may make to it (`blend`, `step`, `costly`,
 `refused`) and the game value keys the runtime reads. The validator uses the options and keys to flag Rtx Option
 Write components whose option is refused, of the wrong type, costly to change or unknown, and Game Value components
 whose key the runtime does not read or reads as another type.
