@@ -92,6 +92,43 @@ int main() {
       editor::Document plain;
       plain.create(fs::path(FIXTURE_DIR) / "capture.usda", root / "plain" / "project.usda");
       check(second_sets(plain.scene())[0].empty(), "A mesh without primvars:st1 has no uvs1");
+      // The game takes a mesh's first set as the first of st, uv, st0, st1, st2 and
+      // UVMap (usd_mesh_importer.cpp): the viewport does the same, so a mesh whose
+      // only set is st1, or whose st1 comes before its UVMap, shows st1 as its
+      // first set and has no second one.
+      for (const char* others : {"", "\n                texCoord2f[] primvars:UVMap = [(0, 0), (0, 1), (1, 1), (1, 0)] (interpolation = \"vertex\")"}) {
+        auto only_st1 = text(fs::path(FIXTURE_DIR) / "capture.usda");
+        only_st1.insert(only_st1.find(normals) + normals.size(),
+          std::string("\n                texCoord2f[] primvars:st1 = [(0, 0), (4, 0), (4, 4), (0, 4)] (interpolation = \"faceVarying\")") + others);
+        const auto only_path = root / (std::string("st1_first") + (*others ? "_uvmap" : "")) / "capture.usda";
+        fs::create_directories(only_path.parent_path());
+        std::ofstream(only_path, std::ios::binary) << only_st1;
+        editor::Document only;
+        only.create(only_path, only_path.parent_path() / "project" / "project.usda");
+        const auto only_scene = only.scene();
+        const auto first = editor::read_buffer<float>(only_scene["prototypes"][0]["surfaces"][0]["uvs"]);
+        bool fours = !first.empty();
+        for (float value : first) fours = fours && (close(value, 0) || close(value, 4));
+        check(fours && second_sets(only_scene)[0].empty(), "primvars:st1 is the first set when the game reads it as the first set");
+      }
+      // Without st, uv is the first set and st1 the second.
+      {
+        auto with_uv = text(fs::path(FIXTURE_DIR) / "capture.usda");
+        with_uv.insert(with_uv.find(normals) + normals.size(),
+          "\n                texCoord2f[] primvars:uv = [(0, 0), (0, 1), (1, 1), (1, 0)] (interpolation = \"vertex\")"
+          "\n                texCoord2f[] primvars:st1 = [(0, 0), (4, 0), (4, 4), (0, 4)] (interpolation = \"faceVarying\")");
+        const auto uv_path = root / "uv_first" / "capture.usda";
+        fs::create_directories(uv_path.parent_path());
+        std::ofstream(uv_path, std::ios::binary) << with_uv;
+        editor::Document uv_doc;
+        uv_doc.create(uv_path, uv_path.parent_path() / "project" / "project.usda");
+        const auto uv_scene = uv_doc.scene();
+        const auto first = editor::read_buffer<float>(uv_scene["prototypes"][0]["surfaces"][0]["uvs"]);
+        const auto second = second_sets(uv_scene)[0];
+        bool matches = !first.empty() && first.size() == second.size();
+        for (size_t i = 0; matches && i < first.size(); ++i) matches = close(second[i], first[i] * 4);
+        check(matches, "primvars:uv is the first set when st is missing, primvars:st1 the second");
+      }
     }
 
     // 2. A model with two UV sets: import writes primvars:st1; placed in a project,

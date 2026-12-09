@@ -17,6 +17,8 @@
 - Light gobos: the 24 `inputs:shaping:gobo:*` attributes on sphere lights (in game only).
 - The integration line's material inputs, marked "Remix Plus (upcoming)": the energy-conserving BSDF and its OpenPBR
   inputs, the rest of the OpenPBR coat, fuzz, the film IOR, dielectric specular and specular occlusion.
+- The viewport takes a mesh's texture coordinates as the game does: the first of `primvars:st`, `uv`, `st0`, `st1`,
+  `st2` and `UVMap` (it read only `st`), and `primvars:st1` as the second set only when it is not the first.
 - The displacement tooltips mention `rtx.displacement.enableWorldUnitDepth`.
 - A field enabled by a texture or a number (a gobo by its texture, the weights by a layer's strength) no longer breaks
   the inspector.

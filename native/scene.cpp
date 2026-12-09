@@ -685,12 +685,22 @@ Json compose_scene(const UsdStageRefPtr& stage, uint64_t revision) {
         catch (const std::exception& error) {
           result["warnings"].push_back(path + ": " + error.what() + "; showing undeformed geometry");
         }
-        if (auto st = UsdGeomPrimvarsAPI(mesh).GetPrimvar(TfToken("st"))) {
-          st.ComputeFlattened(&source.uv, time); source.uv_interpolation = st.GetInterpolation();
+        // The texture coordinates RTX Remix and Remix Plus read from a mod's mesh: the
+        // first of these primvars that has a value (dxvk-remix usd_mesh_importer.cpp,
+        // kUvs, unchanged on Remix Plus dev @ f65f308e). Captures write primvars:st.
+        static const TfToken uv_names[] = {TfToken("st"), TfToken("uv"), TfToken("st0"), TfToken("st1"), TfToken("st2"), TfToken("UVMap")};
+        TfToken first_set;
+        for (const auto& name : uv_names) {
+          auto primvar = UsdGeomPrimvarsAPI(mesh).GetPrimvar(name);
+          if (!primvar || !primvar.GetAttr().HasValue()) continue;
+          if (primvar.ComputeFlattened(&source.uv, time)) { source.uv_interpolation = primvar.GetInterpolation(); first_set = name; }
+          else source.uv.clear();
+          break;
         }
-        // The second texture coordinate set: primvars:st1, as the toolkit's
-        // model import writes it. Kept in the mesh as authored either way.
-        if (auto st1 = UsdGeomPrimvarsAPI(mesh).GetPrimvar(TfToken("st1"))) {
+        // The second texture coordinate set: primvars:st1, as the toolkit's model
+        // import writes it, unless it is the mesh's first set. Only the viewport's
+        // Remix Plus worker uses it: no runtime reads a second set from a mod yet.
+        if (auto st1 = UsdGeomPrimvarsAPI(mesh).GetPrimvar(TfToken("st1")); st1 && first_set != TfToken("st1")) {
           if (st1.ComputeFlattened(&source.uv1, time)) source.uv1_interpolation = st1.GetInterpolation();
           else source.uv1.clear();
         }
