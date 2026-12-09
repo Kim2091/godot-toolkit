@@ -2,34 +2,61 @@
 
 ## Unreleased
 
-### Remix Plus
+Checked against Remix Plus (RemixProjGroup/dxvk-remix) `dev` at `1ee4a2c`, Remix API 1.12.
 
-- The Remix Logic catalogue is the runtime's from `dev` at `f65f308e`: 80 components and 1676 options, with
-  `rtx.particles.skyAmbientScale`, `rtx.hostImport.enableMaterialDielectricSpecular`,
-  `rtx.hostImport.enableDielectricSpecularDirectOnly` and `rtx.specularOcclusion.*` new.
+### Remix Plus materials
+
+- Energy-conserving BSDF (OpenPBR): the per-material opt-in (`inputs:bsdf_model`), diffuse roughness, specular
+  weight, colour (also the F82 metal tint) and IOR, the coat's colour, IOR, darkening, weight map and roughness ramp,
+  fuzz (`inputs:fuzz_weight/_color/_roughness`) and the thin-film IOR. Names, USD types, ranges and defaults are the
+  runtime's. The tooltips say they act only where the runtime's energy-conserving BSDF shades the material
+  (`rtx.opaqueMaterial.energyConservingBsdf.mode`, Legacy by default).
+- The viewport sends them as `remixapi_MaterialInfoOpenPbrEXT` (API 1.12) where the runtime reports the struct, all
+  but the coat weight map, and sets the energy-conserving BSDF's mode to "Opt-in materials only" there.
+- Clear coat and pearlescent tint: Remix Plus reads them from a mod as well as from the API. An unset coat roughness
+  is 0.05, as in the runtime.
+- Dielectric specular and specular occlusion (`inputs:dielectric_specular`, `..._direct_only`,
+  `inputs:specular_occlusion_constant/_strength`): in game only, behind the runtime options that gate them.
+- Detail layers (a detail normal map and a masked layer on the second texture coordinate set, with vertex colour
+  weights) on opaque materials, sent to the viewport as `remixapi_MaterialInfoOpaqueDetailLayersEXT` and its weights
+  struct. The runtime does not read them from a mod yet: the inspector marks them "API only", and the USD names are a
+  proposal.
+- Sky-lit particles reach the viewport (`remixapi_MaterialInfoOpaqueSkyLitParticleEXT`).
+- Animate Emission Only and the texture transform on glass and water too.
+- The thin-walled transmission and SCCR world-unit displacement tooltips describe what the runtime does.
+
+### Remix Plus meshes and lights
+
 - Meshes keep a second texture coordinate set (`primvars:st1`): model import writes a model's second UV channel, the
-  scene JSON carries it as `uvs1`, and the Remix Plus worker sends it as `remixapi_MeshInfoSecondaryTexcoordEXT`.
-- Detail layers (a detail normal map and a masked layer on the second set, with vertex colour weights) on opaque
-  materials, sent to the viewport as `remixapi_MaterialInfoOpaqueDetailLayersEXT` and its weights struct. The runtime
-  does not read them from a mod yet; the USD names are a proposal.
-- Sky-lit particles reach the viewport (`remixapi_MaterialInfoOpaqueSkyLitParticleEXT`); the tooltip no longer says they
-  do nothing.
-- Light gobos: the 24 `inputs:shaping:gobo:*` attributes on sphere lights (in game only).
-- The integration line's material inputs, marked "Remix Plus (upcoming)": the energy-conserving BSDF and its OpenPBR
-  inputs, the rest of the OpenPBR coat, fuzz, the film IOR, dielectric specular and specular occlusion.
+  scene JSON carries it as `uvs1`, and the worker sends it as `remixapi_MeshInfoSecondaryTexcoordEXT`.
 - The viewport takes a mesh's texture coordinates as the game does: the first of `primvars:st`, `uv`, `st0`, `st1`,
-  `st2` and `UVMap` (it read only `st`), and `primvars:st1` as the second set only when it is not the first.
-- Inputs Remix Plus dev reads only from a plugin's API call (detail layers, clear coat, pearlescent tint) are marked
-  `api_only`: the inspector dims them for every renderer and says "API only".
-- Dielectric specular and specular occlusion are no longer "upcoming": Remix Plus dev reads them from a mod (API 1.10
-  and 1.11, behind `rtx.hostImport.enableMaterialDielectricSpecular` and `rtx.specularOcclusion.enable`). In game only.
-- The energy-conserving BSDF's opt-in (`inputs:bsdf_model`) and OpenPBR base inputs (`base_diffuse_roughness`,
-  `specular_weight/_color/_ior`) follow its draft dev port (dxvk-remix 254ab22c): no longer "upcoming", labelled as
-  needing a Remix Plus build with the energy-conserving BSDF. `bsdf_model` 0 reads "Runtime's choice" (it keeps the
-  runtime's mode), and the Specular Color tooltip no longer promises the F82 metal tint (a later step).
-- The displacement tooltips mention `rtx.displacement.enableWorldUnitDepth`.
-- A field enabled by a texture or a number (a gobo by its texture, the weights by a layer's strength) no longer breaks
-  the inspector.
-- Remix Logic: option names of Rtx Option components and keys of Game Value components complete from the catalogue,
-  filtered by the component's type; writes leave out options the runtime refuses to write.
-- The measurement distance tooltip describes the integration line's thin-walled transmission at 0.05 and below.
+  `st2` and `UVMap` (it read only `st`).
+- Light gobos: the 24 `inputs:shaping:gobo:*` attributes on sphere lights (in game only).
+
+### RTX Remix (stock and Remix Plus)
+
+- Every one of the 25 Remix categories on a mesh, with a tooltip each saying what it does and whether OpenRemix acts
+  on it.
+- A material's Remix Flags (Ignore Material, Preload Textures), in game only.
+
+### Remix Plus viewport
+
+- The worker asks the runtime which material structs it reads (`remixapi_QueryStructSupport`, else the named version
+  exports) and sends only those. Runtime options a runtime does not have are logged and skipped.
+- The inspector dims fields the active renderer does not show and says why; they stay editable.
+- Unset material inputs show with RTX Remix's defaults, not the MDL's.
+
+### Remix Logic
+
+- A Logic tab: edit RTX Remix logic graphs on mesh and light replacements, with undo and redo, a component search,
+  inline values and a list of what the runtime would refuse.
+- The catalogue is the runtime's from Remix Plus `dev` at `1ee4a2c`: 80 components (with Remix Plus's option write and
+  game value components) and 1785 options. Option names and game value keys complete from it; the validator checks
+  option writes and game value keys against it.
+
+### Other
+
+- Saving keeps a layer's CRLF line ends.
+- Golden checks of the scene JSON and exported layers; `remix_plus_submission_tests` for what the worker sends.
+- bootstrap: link NRD before compiling the Remix shaders, and import the Godot project before its first headless
+  tests.

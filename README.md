@@ -6,50 +6,57 @@ Alternative to [toolkit-remix](https://github.com/NVIDIAGameWorks/toolkit-remix)
 
 ## Remix Plus in the viewport
 
-With a Remix Plus checkout (`REMIX_PLUS_INCLUDE_DIR`), the Remix renderer uses the `remix-renderer-plus` worker. After
-startup it asks the runtime which material structs it reads and sends only those. A runtime with
-`remixapi_QueryStructSupport` (the int line) has the final word: a struct it answers 0 for is never sent. Runtimes
-without it (the dev line) are asked through the named `remixapi_Get*Version` exports, and there the sprite sheet and
-texture transform structs, which have none, are sent unchecked. What is sent: the sprite sheet struct (emission-only
-animation) and the texture transform for opaque and translucent materials, the others for opaque materials only. The
-inspector offers the texture transform on glass and water too. Runtime options a runtime does not have
-are logged and skipped instead of stopping the render settings. The inspector dims fields the active renderer does
-not show, and says which fields (such as the Remix Flags) show in game only; they stay editable, since a mod is
-authored for the game's runtime. Material inputs a mod leaves unset show with RTX Remix's defaults
-(`rtx_material_data.h`, the same on the stock runtime and both Remix Plus lines), not the MDL's: albedo 0.2, emissive
-colour (1, 0.1, 0.1) and a thin-wall thickness of 0.001, which the runtime uses although `AperturePBR_Translucent.mdl`
-says 1.0.
+With Remix Plus's API headers (`REMIX_PLUS_INCLUDE_DIR`, the `public/include` folder of a
+[Remix Plus](https://github.com/RemixProjGroup/dxvk-remix) checkout), the Remix renderer uses the `remix-renderer-plus`
+worker. After startup it asks the runtime which of Remix Plus's material structs it reads and sends only those.
+`remixapi_QueryStructSupport` has the final word where the runtime has it: a struct it answers 0 for is never sent.
+Older Remix Plus builds without it are asked through the named `remixapi_Get*Version` exports, and there the sprite
+sheet and texture transform structs, which have none, are sent unchecked. The sprite sheet struct (emission-only
+animation) and the texture transform go with opaque and translucent materials, the others with opaque materials only.
+The inspector offers the texture transform on glass and water too. Runtime options a runtime does not have are logged
+and skipped instead of stopping the render settings.
+
+Where the runtime reads the OpenPBR struct, the worker sets `rtx.opaqueMaterial.energyConservingBsdf.mode` to 1
+("Opt-in materials only"), as a mod whose materials opt in to the energy-conserving BSDF does in its `rtx.conf`:
+materials with BSDF Model "Energy-conserving" show their OpenPBR inputs, and every other material keeps the legacy
+look.
+
+The inspector dims fields the active renderer does not show, and says which fields (such as the Remix Flags) show in
+game only; they stay editable, since a mod is authored for the game's runtime. Material inputs a mod leaves unset
+show with RTX Remix's defaults (`rtx_material_data.h`, the same on the stock runtime and on Remix Plus), not the
+MDL's: albedo 0.2, emissive colour (1, 0.1, 0.1), a thin-wall thickness of 0.001 (which the runtime uses although
+`AperturePBR_Translucent.mdl` says 1.0) and a clear coat roughness of 0.05.
 
 ## Remix Plus features
 
-What the toolkit authors for Remix Plus, and where each shows. "Dev" is Remix Plus's dev line
-(RemixProjGroup/dxvk-remix `dev` and the batch being prepared for it), "int" its integration line, whose features
-follow to dev later. The inspector puts every row below in the material, mesh or light inspector, and the tooltips say
-the same. Inputs the game takes only from a plugin's Remix API call, not from a mod (the detail layers, the clear coat
-and the pearlescent tint), are dimmed with the note "API only" whatever the renderer: a packaged mod with them does
-nothing in game until Remix Plus reads them from USD.
+What the toolkit authors for Remix Plus, and where each shows, checked against Remix Plus `dev` at `1ee4a2c` (Remix
+API 1.12). Every row is in the material, mesh or light inspector, and the tooltips say the same. Inputs the game takes
+only from a plugin's Remix API call, not from a mod (the detail layers), are dimmed with the note "API only" whatever
+the renderer: a packaged mod with them does nothing in game until Remix Plus reads them from USD.
 
 | Feature | What the toolkit writes | Viewport (Remix Plus worker) | In game |
 | --- | --- | --- | --- |
-| Albedo tint, spec/gloss, texture transform, emission-only sprite sheets, clear coat and pearlescent tint, DLSS control mask | `inputs:albedo_tint`, `inputs:roughness_encoding`, `inputs:specular_metal_*`, `inputs:texture_*`, `inputs:enable_emission_animated_only`, `inputs:clear_coat_weight/_roughness`, `inputs:pearlescent_*`, `inputs:*dlss_control_mask*` | Shown | Dev reads all but the clear coat and pearlescent inputs from a mod; int reads the coat as its OpenPBR coat |
+| Albedo tint, spec/gloss, texture transform, emission-only sprite sheets, DLSS control mask | `inputs:albedo_tint`, `inputs:roughness_encoding`, `inputs:specular_metal_*`, `inputs:texture_*`, `inputs:enable_emission_animated_only`, `inputs:*dlss_control_mask*` | Shown | Yes |
+| Clear coat and pearlescent tint | `inputs:clear_coat_weight/_roughness`, `inputs:pearlescent_color/_weight/_exponent` (opaque materials) | Sent as `remixapi_MaterialInfoOpaqueClearCoatEXT` | Yes, with the legacy BSDF and the energy-conserving one. An unset coat roughness is 0.05 |
+| Energy-conserving BSDF: per-material opt-in and OpenPBR inputs | `inputs:bsdf_model` (`int`, 0 or 1); `inputs:base_diffuse_roughness`, `inputs:specular_weight`, `inputs:specular_ior` (`float`), `inputs:specular_color` (`color3f`, also the F82 metal tint); the coat's `inputs:clear_coat_color` (`color3f`), `_ior`, `_darkening`, `_roughness_ramp_min/_max` (`float`), `_weight_texture` (asset) and `_weight_texture_channel` (`int`); `inputs:fuzz_weight`, `_roughness` (`float`), `inputs:fuzz_color` (`color3f`); `inputs:thin_film_ior` (`float`). Opaque materials | Sent as `remixapi_MaterialInfoOpenPbrEXT` (API 1.12) where the runtime reports it, all but the coat weight map (the API takes it only as a texture made through `CreateTexture`) | Only where the energy-conserving BSDF shades the material: the runtime's `rtx.opaqueMaterial.energyConservingBsdf.mode` is Legacy (0) by default; at 1 only materials with `bsdf_model` 1 use it, at 2 every opaque material. Names, USD types, ranges and defaults are the runtime's |
+| Thin-walled transmission | Nothing new: `inputs:subsurface_measurement_distance` at 0.05 or less, with the single scattering albedo and its map | As before | Where the energy-conserving BSDF shades the material, it replaces the legacy thin-opaque model; the tooltip says so |
+| Dielectric specular and specular occlusion | `inputs:dielectric_specular`, `inputs:dielectric_specular_direct_only`, `inputs:specular_occlusion_constant/_strength` (opaque materials) | Not shown (the worker does not send their API structs yet) | While `rtx.hostImport.enableMaterialDielectricSpecular` (and `...DirectOnly`) or `rtx.specularOcclusion.enable` is on |
 | Second texture coordinate set | `primvars:st1` (`texCoord2f[]`) on a mesh. Model import (FBX, glTF, OBJ) writes a model's second UV channel there; captured and ingested USD meshes keep theirs, through save and packaging | Sent as `remixapi_MeshInfoSecondaryTexcoordEXT` where `remixapi_GetSecondaryTexcoordVersion` is 1 or more | Not yet: the game reads one set per mesh, the first of `primvars:st`, `uv`, `st0`, `st1`, `st2`, `UVMap` (`usd_mesh_importer.cpp`); `st1` beside `st` is ignored. The viewport picks the first set the same way, so a mesh whose first set is `st1` shows no second set |
 | Detail layers: a detail normal map and a masked layer on the second set, with vertex colour weights | `inputs:detail_normal_texture`, `_strength`, `_texcoord_scale`; `inputs:layer_mask_texture`, `_channel`, `_strength`; `inputs:layer_albedo`, `_roughness`, `_metallic`, `_texcoord_scale`; `inputs:detail_normal_vertex_weight` (+ `_channel`), `inputs:layer_mask_vertex_threshold` (+ `_channel`), `inputs:layer_mask_edge_width` (opaque materials) | Sent as `remixapi_MaterialInfoOpaqueDetailLayersEXT` (revision 1) and its weights struct (revision 2) | Not yet: the runtime takes detail layers from a plugin's API call only. The inputs are the API's fields in USD spelling, proposed for when it reads them |
-| Sky-lit particles | `inputs:sky_lit_particle` | Sent as `remixapi_MaterialInfoOpaqueSkyLitParticleEXT` where the runtime has it | Dev; older builds read it and do nothing |
-| Light gobos | `inputs:shaping:gobo:*` (all 24 attributes of the runtime's `LightGobos.md`) on a sphere light; the first one applies the light's shaping without narrowing it | Not shown: dev's `remixapi_LightInfoGoboEXT` (API 1.8) takes the texture as a hash, which the worker does not upload yet | Dev |
-| SCCR displacement in world units | Nothing new: `inputs:displace_in/_out` | As before | Dev batch: under `rtx.displacement.enableWorldUnitDepth` the runtime reads them as world units (scaled by `rtx.displacement.referenceWorldUnitsPerUv`); the tooltips say so |
-| Energy-conserving BSDF: per-material opt-in and OpenPBR base | `inputs:bsdf_model` (`int`, 0 or 1), `inputs:base_diffuse_roughness`, `inputs:specular_weight`, `inputs:specular_ior` (`float`), `inputs:specular_color` (`color3f`), opaque materials | Not shown | Only Remix Plus builds with the energy-conserving BSDF, which is in review (RemixProjGroup/dxvk-remix #70), not on dev yet. Labelled so in the inspector. Names, types, ranges and defaults are that change's. `bsdf_model` 1 acts when the runtime's `rtx.opaqueMaterial.energyConservingBsdf.mode` is 1 (opt-in materials only) |
-| OpenPBR coat extras, fuzz, film IOR (upcoming) | `inputs:clear_coat_color/_ior/_darkening/_weight_texture/_weight_texture_channel/_roughness_ramp_min/_max`, `inputs:fuzz_weight/_color/_roughness`, `inputs:thin_film_ior` | Not shown | Int only; later steps of the BSDF port bring them to dev, and their names are not final. Marked "Remix Plus (upcoming)" and dimmed; some defaults (`clear_coat_ior` 1.6, `clear_coat_darkening` 1) may still change |
-| Dielectric specular and specular occlusion | `inputs:dielectric_specular`, `inputs:dielectric_specular_direct_only`, `inputs:specular_occlusion_constant/_strength` (opaque materials) | Not shown (the worker does not send their API structs yet) | Dev, while `rtx.hostImport.enableMaterialDielectricSpecular` (and `...DirectOnly`) or `rtx.specularOcclusion.enable` is on |
+| Sky-lit particles | `inputs:sky_lit_particle` | Sent as `remixapi_MaterialInfoOpaqueSkyLitParticleEXT` where the runtime has it | Yes; older builds read it and do nothing |
+| Light gobos | `inputs:shaping:gobo:*` (all 24 attributes of the runtime's `LightGobos.md`) on a sphere light; the first one applies the light's shaping without narrowing it | Not shown: `remixapi_LightInfoGoboEXT` (API 1.8) takes the texture as a hash, which the worker does not upload yet | Yes |
+| SCCR displacement in world units | Nothing new: `inputs:displace_in/_out` | As before | Under `rtx.displacement.enableWorldUnitDepth` the runtime reads them as world units (scaled by `rtx.displacement.referenceWorldUnitsPerUv`); the tooltips say so |
 
-The Remix Logic catalogue (`app/logic/catalogue`) is the dev line's (`f65f308e`), with all 1676 options. In the Logic tab, an
-Rtx Option component's option name completes from the options of its type (a write leaves out those the runtime
-refuses to write), and a Game Value component's key from the keys of its type: type words of the name, pick from the
-list. Runtime options that are not on the dev line yet (the energy-conserving BSDF's mode, wetness) are not in it.
+The Remix Logic catalogue (`app/logic/catalogue`) is the runtime's from Remix Plus `dev` at `1ee4a2c`, with all 1785
+options. In the Logic tab, an Rtx Option component's option name completes from the options of its type (a write
+leaves out those the runtime refuses to write), and a Game Value component's key from the keys of its type: type
+words of the name, pick from the list.
 
-The worker builds against the headers of either Remix Plus line. Its texture transform, clear coat and sprite sheet
-structs (and the clear coat's version export, looked up by name) are laid out in `native/remix_plus_materials.h`, so
-headers that lack them (the int line's, for now) still build; when the headers declare them, CMake defines
-`REMIX_PLUS_HEADER_MATERIAL_EXTS` and the layouts are checked against the headers' at compile time.
+The worker builds against the headers of any Remix Plus build. Remix Plus's own material structs are laid out in
+`native/remix_plus_materials.h` (and the version exports are looked up by name), so headers that lack them still
+build. When the headers declare them, CMake defines `REMIX_PLUS_HEADER_MATERIAL_EXTS` (texture transform, clear coat,
+sprite sheet, second texture coordinate set, detail layers), `REMIX_PLUS_HEADER_SKY_LIT_PARTICLE` and
+`REMIX_PLUS_HEADER_OPEN_PBR`, and the layouts are checked against the headers' at compile time.
 
 Remix Plus's API headers include `windows.h`, so `remix-renderer-plus` and `remix_plus_submission_tests` are Windows
 programs: on other systems CMake warns and skips them. On Linux they cross-build with clang-cl and an
@@ -67,10 +74,9 @@ $CL /std:c++17 /EHsc /O2 /MD /clang:-fuse-ld=lld /DREMIX_PLUS_API=1 /DNOMINMAX \
 wine remix_plus_submission_tests.exe
 ```
 
-Add `/DREMIX_PLUS_HEADER_MATERIAL_EXTS=1` with headers that declare the three structs (the dev line's, which also
-declare the second texture coordinate set and the detail layers, checked the same way), and
-`/DREMIX_PLUS_HEADER_SKY_LIT_PARTICLE=1` with headers that declare `remixapi_MaterialInfoOpaqueSkyLitParticleEXT`
-(the dev and int batches'). CMake detects both. The Linux editor cannot use
+Add `/DREMIX_PLUS_HEADER_MATERIAL_EXTS=1`, `/DREMIX_PLUS_HEADER_SKY_LIT_PARTICLE=1` and
+`/DREMIX_PLUS_HEADER_OPEN_PBR=1` with headers that declare those structs (current Remix Plus `dev` declares all of
+them); CMake detects them. The Linux editor cannot use
 such a worker: its frames reach Godot as Vulkan opaque file descriptors over a Unix socket (SCM_RIGHTS), which a Windows worker under Wine cannot send.
 
 ## Remix Logic
