@@ -77,12 +77,12 @@ Json fields_for(const UsdPrim& selected) {
     field["api_only"] = true;
     return field;
   };
-  // Remix Plus inputs that only its integration line reads so far (the energy-
-  // conserving BSDF, dielectric specular, specular occlusion), checked on
-  // dxvk-remix tmp/20261208-int-batch @ d0628cd4, rtx_material_data.h. Not on
-  // its dev line yet, and the viewport does not send them: "upcoming" says so,
-  // and the inspector dims them. Names and defaults may still change there
-  // (DEV-RECONCILE); authored values are kept either way.
+  // Remix Plus inputs that only its integration line reads so far (the OpenPBR
+  // coat beyond weight and roughness, fuzz, the film IOR), checked on dxvk-remix
+  // tmp/20261208-int-batch @ d0628cd4, rtx_material_data.h. They reach the dev
+  // line with the later steps of the energy-conserving BSDF port, whose names are
+  // not final; the viewport does not send them: "upcoming" says so, and the
+  // inspector dims them. Authored values are kept either way.
   auto upcoming = [&](Json& field, const std::string& tooltip) -> Json& {
     remix_plus(field);
     field["upcoming"] = true;
@@ -502,15 +502,27 @@ Json fields_for(const UsdPrim& selected) {
     upcoming(add("inputs:fuzz_roughness", "Fuzz Roughness", "Fuzz", "float", 0.5f, 0, 1),
       std::string("Low keeps the sheen at the silhouette; high spreads it. ") + bsdf_only);
   }
-  // Dielectric F0 and specular occlusion (int line).
-  upcoming(add("inputs:dielectric_specular", "Dielectric Specular (F0)", "Specular", "color3f", {0, 0, 0}, 0, 1, "color"),
-    "The non-metal's reflectance at normal incidence, linear RGB. Black keeps the standard 0.04.");
-  upcoming(toggle("inputs:dielectric_specular_direct_only", "Dielectric Specular Direct Only", "Specular"),
-    "Use the F0 above for highlights from lights only, not for reflections.");
-  upcoming(add("inputs:specular_occlusion_constant", "Specular Occlusion", "Specular", "float", 1.f, 0, 1),
-    "The share of open directions above the surface: 1 is none occluded. Darkens reflections in crevices. "
-    "Needs the runtime's rtx.specularOcclusion.enable.");
-  upcoming(add("inputs:specular_occlusion_strength", "Specular Occlusion Strength", "Specular", "float", 1.f, 0, 1),
+  // Dielectric F0 (API 1.10) and specular occlusion (API 1.11): Remix Plus dev
+  // (f65f308e) reads all four from a mod's opaque material (LIST_OPAQUE_MATERIAL_CONSTANTS),
+  // each only while a runtime option is on. The viewport does not send their API
+  // structs (remixapi_MaterialInfoDielectricSpecularEXT, ...SpecularOcclusionEXT) yet.
+  auto in_game = [&](Json& field, const std::string& tooltip) -> Json& {
+    remix_plus(field);
+    field["previewed"] = false;
+    field["tooltip"] = tooltip + " Remix Plus, in game only: the viewport does not show it.";
+    return field;
+  };
+  in_game(add("inputs:dielectric_specular", "Dielectric Specular (F0)", "Specular", "color3f", {0, 0, 0}, 0, 1, "color"),
+    "The non-metal's reflectance at normal incidence, linear RGB, in place of the standard 0.04; black keeps 0.04. With a "
+    "smoothness-in-green roughness map it is multiplied by the map's specular level (red). Needs the runtime's "
+    "rtx.hostImport.enableMaterialDielectricSpecular (off by default).");
+  in_game(toggle("inputs:dielectric_specular_direct_only", "Dielectric Specular Direct Only", "Specular"),
+    "Use the F0 above for highlights from lights only; reflections of the surroundings use at most 0.04. Needs the runtime's "
+    "rtx.hostImport.enableDielectricSpecularDirectOnly as well.");
+  in_game(add("inputs:specular_occlusion_constant", "Specular Occlusion", "Specular", "float", 1.f, 0, 1),
+    "The share of open directions above the surface: 1 is none occluded. Darkens reflections in gaps, pores and cracks the "
+    "normal map stands for, more at grazing angles and on smooth surfaces. Needs the runtime's rtx.specularOcclusion.enable (off by default).");
+  in_game(add("inputs:specular_occlusion_strength", "Specular Occlusion Strength", "Specular", "float", 1.f, 0, 1),
     "How strongly the specular occlusion applies.");
   // Detail layers on the second texture coordinate set (Remix Plus dev line,
   // documentation/SecondaryTexcoordLayers.md). The runtime reads them from a

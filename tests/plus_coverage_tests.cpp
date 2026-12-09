@@ -235,14 +235,24 @@ int main() {
       for (const char* name : {"inputs:bsdf_model", "inputs:base_diffuse_roughness", "inputs:specular_weight", "inputs:specular_color",
                                "inputs:specular_ior", "inputs:clear_coat_color", "inputs:clear_coat_ior", "inputs:clear_coat_darkening",
                                "inputs:clear_coat_weight_texture", "inputs:clear_coat_weight_texture_channel", "inputs:clear_coat_roughness_ramp_min",
-                               "inputs:clear_coat_roughness_ramp_max", "inputs:fuzz_weight", "inputs:fuzz_color", "inputs:fuzz_roughness",
-                               "inputs:dielectric_specular", "inputs:dielectric_specular_direct_only", "inputs:specular_occlusion_constant",
-                               "inputs:specular_occlusion_strength"}) {
+                               "inputs:clear_coat_roughness_ramp_max", "inputs:fuzz_weight", "inputs:fuzz_color", "inputs:fuzz_roughness"}) {
         const auto f = field(doc, shader, name);
         check(!f.is_null() && f["upcoming"] == true && f["previewed"] == false && f["runtimes"] == Json::array({"remix_plus"}) &&
                 f["tooltip"].get<std::string>().find("Remix Plus (upcoming)") != std::string::npos,
               std::string(name) + " is offered as an upcoming Remix Plus input");
       }
+      // Dev reads dielectric specular and specular occlusion from a mod (behind
+      // runtime options); the viewport does not show them.
+      for (const char* name : {"inputs:dielectric_specular", "inputs:dielectric_specular_direct_only", "inputs:specular_occlusion_constant",
+                               "inputs:specular_occlusion_strength"}) {
+        const auto f = field(doc, shader, name);
+        check(!f.is_null() && !f.contains("upcoming") && f["previewed"] == false && f["runtimes"] == Json::array({"remix_plus"}) &&
+                f["tooltip"].get<std::string>().find("in game only") != std::string::npos,
+              std::string(name) + " is a Remix Plus input shown in game only");
+      }
+      check(field(doc, shader, "inputs:dielectric_specular")["default"] == Json::array({0, 0, 0}) &&
+              field(doc, shader, "inputs:specular_occlusion_constant")["default"] == 1.f && field(doc, shader, "inputs:specular_occlusion_strength")["max"] == 1,
+            "Dielectric specular and specular occlusion take dev's ranges and defaults");
       check(field(doc, shader, "inputs:thin_film_ior").is_null() || field(doc, shader, "inputs:thin_film_ior")["upcoming"] == true, "The film IOR is upcoming");
       check(field(doc, shader, "inputs:bsdf_model")["choices"] == Json::array({0, 1}) && field(doc, shader, "inputs:clear_coat_ior")["default"] == 1.6f &&
               field(doc, shader, "inputs:fuzz_roughness")["default"] == 0.5f && field(doc, shader, "inputs:specular_ior")["max"] == 3,

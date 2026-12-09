@@ -21,6 +21,8 @@
   `st2` and `UVMap` (it read only `st`), and `primvars:st1` as the second set only when it is not the first.
 - Inputs Remix Plus dev reads only from a plugin's API call (detail layers, clear coat, pearlescent tint) are marked
   `api_only`: the inspector dims them for every renderer and says "API only".
+- Dielectric specular and specular occlusion are no longer "upcoming": Remix Plus dev reads them from a mod (API 1.10
+  and 1.11, behind `rtx.hostImport.enableMaterialDielectricSpecular` and `rtx.specularOcclusion.enable`). In game only.
 - The displacement tooltips mention `rtx.displacement.enableWorldUnitDepth`.
 - A field enabled by a texture or a number (a gobo by its texture, the weights by a layer's strength) no longer breaks
   the inspector.
