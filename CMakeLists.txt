@@ -97,8 +97,8 @@ if(REMIX_PLUS_INCLUDE_DIR AND NOT WIN32)
 endif()
 if(REMIX_PLUS_INCLUDE_DIR)
   remix_renderer_worker(remix-renderer-plus "${REMIX_PLUS_INCLUDE_DIR}" ON)
-  # Remix Plus's dev line declares its own material structs (texture transform,
-  # clear coat, sprite sheet); its int line does not yet. The worker has local
+  # Remix Plus's headers declare its own material structs (texture transform,
+  # clear coat, sprite sheet); some builds' headers do not. The worker has local
   # layouts of them and, when the headers declare them, checks the two agree.
   file(STRINGS "${REMIX_PLUS_INCLUDE_DIR}/remix/remix_c.h" REMIX_PLUS_MATERIAL_EXTS
     REGEX "} remixapi_MaterialInfo(TextureTransform|OpaqueClearCoat|SpriteSheet)EXT;")
@@ -108,7 +108,7 @@ if(REMIX_PLUS_INCLUDE_DIR)
   else()
     message(STATUS "Remix Plus headers without the texture transform, clear coat and sprite sheet structs: using the worker's own layouts")
   endif()
-  # The sky-lit particle struct (the dev batch's and the int line's headers).
+  # The sky-lit particle struct.
   file(STRINGS "${REMIX_PLUS_INCLUDE_DIR}/remix/remix_c.h" REMIX_PLUS_SKY_LIT_PARTICLE REGEX "} remixapi_MaterialInfoOpaqueSkyLitParticleEXT;")
   if(REMIX_PLUS_SKY_LIT_PARTICLE)
     target_compile_definitions(remix-renderer-plus PRIVATE REMIX_PLUS_HEADER_SKY_LIT_PARTICLE=1)

@@ -25,8 +25,8 @@ const Link* find(const remixapi_MaterialInfo& info, remixapi_StructType type) {
 bool same(const remixapi_Float3D& a, const remixapi_Float3D& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 bool same(const remixapi_Float2D& a, const remixapi_Float2D& b) { return a.x == b.x && a.y == b.y; }
 
-// The material structs the int line's headers lack: the headers' own where they
-// declare them (the dev line), else the worker's layouts, which then are all the
+// The material structs some Remix Plus headers lack: the headers' own where they
+// declare them (Remix Plus dev), else the worker's layouts, which then are all the
 // test can check against.
 #ifdef REMIX_PLUS_HEADER_MATERIAL_EXTS
 using TextureTransform = remixapi_MaterialInfoTextureTransformEXT;
@@ -175,7 +175,7 @@ int main() {
     // What a077ade chained for glass (nothing): glass with no sprite sheet flag and no texture transform.
     Json still_untransformed_glass = still_glass; still_untransformed_glass["remix_plus"].erase("texture_transform");
 
-    // Today's dev runtime: named exports, no QueryStructSupport. The refactor
+    // Older Remix Plus builds: named exports, no QueryStructSupport. The refactor
     // chains what the a077ade worker chained, field by field.
     for (const auto& runtime : {dev_exports, std::map<std::string, uint32_t>{}, std::map<std::string, uint32_t>{{"remixapi_GetClearCoatMaterialVersion", 1}}}) {
       exports = runtime;
@@ -270,9 +270,9 @@ int main() {
       exports = dev_exports;
       support = remix_plus::detect(nullptr, version);
       check(support.json()["clear_coat"]["source"] == "export" && support.json()["spec_gloss"]["source"] == "export" &&
-            support.json()["albedo_tint"]["source"] == "export", "Dev today: named exports");
+            support.json()["albedo_tint"]["source"] == "export", "Older builds: named exports");
 
-      // The int line: its QueryStructSupport answers for spec/gloss and the
+      // A runtime whose QueryStructSupport answers for spec/gloss and the
       // albedo tint, and 0 for the texture transform, the clear coat and the
       // sprite sheet, which it lacks. Its answer is final, even where an export
       // or the old unchecked default would say otherwise.
@@ -289,7 +289,7 @@ int main() {
         remix_plus::fill_material(material, support, chain);
         chain.link(info);
         check(chain_of(info) == std::vector<remixapi_StructType>{REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SPEC_GLOSS_EXT, REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_ALBEDO_TINT_EXT},
-              "The int line gets only what its query reports");
+              "A runtime gets only what its query reports");
       }
       exports = {};
       support = remix_plus::detect(query, version);
@@ -303,7 +303,7 @@ int main() {
       query_fails = false;
     }
     // The second texture coordinate set, the detail layers that read it and
-    // sky-lit particles (the dev batch's structs), each only where detected.
+    // sky-lit particles, each only where detected.
     {
       Json layered = material;
       layered["remix_plus"]["detail_layers"] = {
@@ -376,12 +376,12 @@ int main() {
         check(chained(layered_glass, support, info3, chain3) == std::vector<remixapi_StructType>{TEXTURE_TRANSFORM, remix_plus::sprite_sheet_type},
               "Glass: no detail layers or sky-lit struct");
       }
-      // The int line answers 0 for the dev line's structs; the mesh struct is asked with CREATE_MESH.
+      // A runtime that answers 0 for these structs; the mesh struct is asked with CREATE_MESH.
       queried.clear();
       answers = {{uint32_t(remix_plus::sky_lit_particle_type), 1}};
       support = remix_plus::detect(query, version);
       check(!support.reads(remix_plus::detail_layers_type) && !support.reads(remix_plus::secondary_texcoord_type) &&
-              support.reads(remix_plus::sky_lit_particle_type), "The int line: sky-lit particles only");
+              support.reads(remix_plus::sky_lit_particle_type), "A query for sky-lit particles only");
       check(queried[uint32_t(remix_plus::secondary_texcoord_type)] == remix_plus::function_create_mesh &&
               queried[uint32_t(remix_plus::detail_layers_type)] == remix_plus::function_create_material,
             "The second set is asked for CreateMesh, the layers for CreateMaterial");

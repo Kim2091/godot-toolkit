@@ -89,7 +89,7 @@ int main() {
       check(small.size() == 1 && small.find("lightspeed.trex.logic.Test")->version == 2, "Catalogue documents");
       check(Catalogue::from_json(document["components"]).size() == 1, "A bare .ogn document");
     }
-    // The runtime's remix-logic-catalogue.json (trimmed from dxvk-remix dev-batch
+    // The runtime's remix-logic-catalogue.json (trimmed from an older Remix Plus
     // src/ogn/remix-logic-catalogue.json): components as an array of
     // single-key objects, then meta.features, options and gameValues.
     {

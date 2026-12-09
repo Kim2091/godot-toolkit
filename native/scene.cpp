@@ -134,7 +134,7 @@ Json material_json(const UsdShadeMaterial& material, Json& warnings) {
   UsdPrim shader = connected ? connected.GetPrim() : UsdPrim();
   if (!shader) for (auto child : material.GetPrim().GetChildren()) if (child.IsA<UsdShadeShader>()) { shader = child; break; }
   // Unauthored inputs take RTX Remix's defaults (rtx_material_data.h, the same on
-  // the stock runtime and both Remix Plus lines), not the MDL's: a dark grey albedo
+  // the stock runtime and on Remix Plus), not the MDL's: a dark grey albedo
   // and a red emissive colour, as the game shows them.
   auto color = attribute(shader, "inputs:diffuse_color_constant", GfVec3f(0.2f));
   auto emission = attribute(shader, "inputs:emissive_color_constant", GfVec3f(1.0f, 0.1f, 0.1f));

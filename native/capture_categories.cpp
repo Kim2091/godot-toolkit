@@ -10,7 +10,7 @@ PXR_NAMESPACE_USING_DIRECTIVE
 namespace editor {
 namespace {
 // stock_only: an option name only the stock runtime (the gmod pin) defines;
-// Remix Plus's dev and int lines do not, so a capture's config that sets it
+// Remix Plus does not, so a capture's config that sets it
 // tags textures only on the stock runtime. The viewport reads it for every
 // renderer, as the capture's own runtime may be the stock one.
 struct Category { const char* attribute; const char* option; uint32_t bit; bool stock_only = false; };

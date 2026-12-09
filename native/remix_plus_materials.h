@@ -24,9 +24,9 @@ using Json = nlohmann::json;
 using QueryStructSupportFn = remixapi_ErrorCode(REMIXAPI_CALL*)(uint32_t function, remixapi_StructType sType, uint32_t* out_revision);
 constexpr uint32_t function_create_material = 1;  // REMIXAPI_FUNCTION_CREATE_MATERIAL, a stable value
 constexpr uint32_t function_create_mesh = 2;      // REMIXAPI_FUNCTION_CREATE_MESH
-// Remix Plus's own material structs, laid out here as its dev line's remix_c.h
-// declares them, so the worker builds against headers that lack them (the int
-// line's, and older ones). A runtime that predates a struct ignores it.
+// Remix Plus's own material structs, laid out here as Remix Plus dev's remix_c.h
+// declares them, so the worker builds against headers that lack them (older
+// builds'). A runtime that predates a struct ignores it.
 // CMake defines REMIX_PLUS_HEADER_MATERIAL_EXTS when the headers declare them;
 // then the layouts below are checked against the headers'.
 // remixapi_MaterialInfoSpriteSheetEXT: without it the runtime animates every texture.
@@ -57,7 +57,7 @@ struct ClearCoatExt {
   float pearlescentExponent;
 };
 // The second texture coordinate set and the detail layers that read it
-// (documentation/SecondaryTexcoordLayers.md on the dev line). One named export,
+// (documentation/SecondaryTexcoordLayers.md on Remix Plus dev). One named export,
 // remixapi_GetSecondaryTexcoordVersion, covers all three: revision 1 has the
 // set and the layers, revision 2 adds the vertex colour weights.
 // remixapi_MeshInfoSecondaryTexcoordEXT, on remixapi_MeshInfo.
@@ -97,7 +97,7 @@ struct DetailLayerWeightsExt {
   uint32_t layerMaskWeightChannel;
   float layerMaskEdgeWidth;                 // 0..1
 };
-// remixapi_MaterialInfoOpaqueSkyLitParticleEXT (dev batch and int line alike),
+// remixapi_MaterialInfoOpaqueSkyLitParticleEXT,
 // opaque only; its version export is remixapi_GetSkyLitParticleMaterialVersion.
 constexpr auto sky_lit_particle_type = remixapi_StructType(0x4E56000D);
 struct SkyLitParticleExt { remixapi_StructType sType; void* pNext; remixapi_Bool skyLitParticle; };
@@ -154,7 +154,7 @@ REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, cle
 REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, pearlescentColor);
 REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, pearlescentWeight);
 REMIX_PLUS_SAME_FIELD(ClearCoatExt, remixapi_MaterialInfoOpaqueClearCoatEXT, pearlescentExponent);
-// The dev line's headers that declare the three structs above also declare the
+// Remix Plus headers that declare the three structs above also declare the
 // second texture coordinate set and the detail layers.
 static_assert(sizeof(SecondaryTexcoordExt) == sizeof(remixapi_MeshInfoSecondaryTexcoordEXT) && secondary_texcoord_type == REMIXAPI_STRUCT_TYPE_MESH_INFO_SECONDARY_TEXCOORD_EXT);
 static_assert(sizeof(SurfaceSecondaryTexcoord) == sizeof(remixapi_MeshInfoSurfaceSecondaryTexcoord));
@@ -179,7 +179,7 @@ REMIX_PLUS_SAME_FIELD(DetailLayerWeightsExt, remixapi_MaterialInfoOpaqueDetailLa
 REMIX_PLUS_SAME_FIELD(DetailLayerWeightsExt, remixapi_MaterialInfoOpaqueDetailLayerWeightsEXT, layerMaskEdgeWidth);
 static_assert(detail_weight_detail_normal == REMIXAPI_DETAIL_LAYER_WEIGHT_FLAG_DETAIL_NORMAL && detail_weight_layer_threshold == REMIXAPI_DETAIL_LAYER_WEIGHT_FLAG_LAYER_MASK_THRESHOLD);
 #endif
-// Headers with the sky-lit particle struct (the dev batch's and the int line's).
+// Headers with the sky-lit particle struct.
 #ifdef REMIX_PLUS_HEADER_SKY_LIT_PARTICLE
 static_assert(sizeof(SkyLitParticleExt) == sizeof(remixapi_MaterialInfoOpaqueSkyLitParticleEXT) && sky_lit_particle_type == REMIXAPI_STRUCT_TYPE_MATERIAL_INFO_OPAQUE_SKY_LIT_PARTICLE_EXT);
 REMIX_PLUS_SAME_FIELD(SkyLitParticleExt, remixapi_MaterialInfoOpaqueSkyLitParticleEXT, skyLitParticle);
@@ -276,10 +276,10 @@ struct Support {
   }
 };
 
-// Fills the support table. A runtime with remixapi_QueryStructSupport (the int
-// line) answers for every struct, and its answer is final: 0 means the runtime
+// Fills the support table. A runtime with remixapi_QueryStructSupport answers
+// for every struct, and its answer is final: 0 means the runtime
 // skips the struct, so it is not chained, whatever else the runtime exports.
-// Only where the query is missing (the dev line) or fails are the named version
+// Only where the query is missing (older Remix Plus builds) or fails are the named version
 // exports asked; a struct that was always chained unchecked stays so, with
 // revision 1, when neither answers.
 // query: the runtime's remixapi_QueryStructSupport, or null.

@@ -166,7 +166,7 @@ Json fields_for(const UsdPrim& selected) {
       ies["tooltip"] = "A measured fixture's light distribution (IESNA LM-63 file), aimed along the light's axis. OpenRemix only.";
       ies["openremix"] = true;
     }
-    // Light gobos (Remix Plus dev line, documentation/LightGobos.md, rtx_lights_data.cpp):
+    // Light gobos (Remix Plus, documentation/LightGobos.md, rtx_lights_data.cpp):
     // a texture a spot light projects. Read from a mod's SphereLight with shaping;
     // writing one applies the shaping (set_authoring_property). Dev's API struct
     // (remixapi_LightInfoGoboEXT, 1.8) names the texture by a hash the worker has no
@@ -348,8 +348,8 @@ Json fields_for(const UsdPrim& selected) {
     field["openremix"] = true;
     return field;
   };
-  // Texture transform (Remix Plus): applied to every map of the material. Its
-  // dev line reads it for opaque and translucent materials alike, from USD and
+  // Texture transform (Remix Plus): applied to every map of the material. Remix
+  // Plus reads it for opaque and translucent materials alike, from USD and
   // through remixapi_MaterialInfoTextureTransformEXT.
   auto texture_transform = [&] {
     auto& scale = add("inputs:texture_scale", "Scale", "Texture Transform", "float2", {1, 1}, -65504, 65504, "vector");
@@ -530,11 +530,11 @@ Json fields_for(const UsdPrim& selected) {
     "normal map stands for, more at grazing angles and on smooth surfaces. Needs the runtime's rtx.specularOcclusion.enable (off by default).");
   in_game(add("inputs:specular_occlusion_strength", "Specular Occlusion Strength", "Specular", "float", 1.f, 0, 1),
     "How strongly the specular occlusion applies.");
-  // Detail layers on the second texture coordinate set (Remix Plus dev line,
+  // Detail layers on the second texture coordinate set (Remix Plus,
   // documentation/SecondaryTexcoordLayers.md). The runtime reads them from a
   // plugin's API call (remixapi_MaterialInfoOpaqueDetailLayersEXT and its
-  // weights) and from no mod: its material tables have none of them, on any
-  // line, as of dev @ f65f308e. The inputs below are the
+  // weights) and from no mod: its material tables have none of them, as of
+  // dev @ 1ee4a2c. The inputs below are the
   // API's fields in USD spelling, so the viewport can show them now and the
   // runtime can read the same names later. The mesh's second set is
   // primvars:st1 (scene.cpp); without one the layers read the first.
@@ -611,8 +611,7 @@ Json fields_for(const UsdPrim& selected) {
   auto& sky_lit = remix_plus(toggle("inputs:sky_lit_particle", "Sky-lit Particle", "Particles"), "sky_lit_particle");
   sky_lit["tooltip"] = "A particle that also takes the sky's light (NUMOS, clouds included), scaled by rtx.particles.skyAmbientScale, "
                        "for rain, snow or outdoor dust. Only for particles that see open sky: indoor smoke with it glows in the sky's colour. "
-                       "Acts only where the material is drawn as a particle. Remix Plus (its dev line; older builds read it "
-                       "and do nothing).";
+                       "Acts only where the material is drawn as a particle. Remix Plus (older builds read it and do nothing).";
   // Read by Remix Plus from the mod's USD in game; the viewport does not submit it.
   auto& secondary = remix_plus(texture("inputs:secondary_texture", "Secondary Texture", "Particles"));
   secondary["tooltip"] = "The second texture blended in when Remix bakes terrain. Remix Plus.";
