@@ -68,6 +68,15 @@ Json fields_for(const UsdPrim& selected) {
     if (carried_by) field["requires"] = carried_by;
     return field;
   };
+  // Remix Plus inputs its dev line takes only from a plugin's Remix API call, not
+  // from a mod's USD: no material table of dxvk-remix dev @ f65f308e names them
+  // (rtx_material_data.h, OpaqueMaterialLayers: "They are not USD parameters").
+  // The viewport's Remix Plus worker shows them; a packaged mod with them does
+  // nothing in game. The inspector dims them and says so for every renderer.
+  auto api_only = [](Json& field) -> Json& {
+    field["api_only"] = true;
+    return field;
+  };
   // Remix Plus inputs that only its integration line reads so far (the energy-
   // conserving BSDF, dielectric specular, specular occlusion), checked on
   // dxvk-remix tmp/20261208-int-batch @ d0628cd4, rtx_material_data.h. Not on
@@ -431,24 +440,25 @@ Json fields_for(const UsdPrim& selected) {
   // dev reads (rtx_remix_api.cpp:706). Dev's mod loader reads none of them from USD:
   // the coat and tint are "layers ... that only the Remix API sets. They are not USD
   // parameters" (rtx_material_data.h:372-373), and no clear_coat_* or pearlescent_*
-  // name is in its material tables. Remix Plus's energy-conserving BSDF line reads
-  // clear_coat_weight and clear_coat_roughness from USD as the OpenPBR coat
-  // (EnergyConservingBsdf.md, feat/20261207-bsdf-f82), not the pearlescent inputs.
-  // Update these notes when that line, or Q4 of the API reconcile, reaches dev.
+  // name is in its material tables (still so on dev @ f65f308e). The integration
+  // line's energy-conserving BSDF reads clear_coat_weight and clear_coat_roughness
+  // from USD as the OpenPBR coat, not the pearlescent inputs; its port to dev has
+  // not reached the coat yet (draft steps 1-3, dxvk-remix 254ab22c). Update these
+  // notes when the coat step reaches dev.
   constexpr const char* coat_in_game =
-    " Remix Plus. The viewport shows it. In game, Remix Plus reads it from a mod only with its energy-conserving BSDF"
-    " (the OpenPBR coat, not yet on its dev line); otherwise only a plugin's API call sets it.";
-  remix_plus(add("inputs:clear_coat_weight", "Clear Coat Weight", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
+    " Remix Plus. The viewport shows it. In game, Remix Plus takes it only from a plugin's API call so far; its energy-conserving"
+    " BSDF will read it from a mod as the OpenPBR coat (upcoming).";
+  api_only(remix_plus(add("inputs:clear_coat_weight", "Clear Coat Weight", "Clear Coat", "float", 0.f, 0, 1), "clear_coat"))
     ["tooltip"] = std::string("A second, glossy layer over the material, like lacquer or varnish. 0 turns it off.") + coat_in_game;
-  remix_plus(add("inputs:clear_coat_roughness", "Clear Coat Roughness", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
+  api_only(remix_plus(add("inputs:clear_coat_roughness", "Clear Coat Roughness", "Clear Coat", "float", 0.f, 0, 1), "clear_coat"))
     ["tooltip"] = std::string("The coat's roughness. Lacquer is about 0.02 to 0.1.") + coat_in_game;
   constexpr const char* pearl_only =
     " Remix Plus. The viewport shows it. In game, Remix Plus does not read it from a mod yet; only a plugin's API call sets it.";
-  remix_plus(add("inputs:pearlescent_color", "Pearlescent Color", "Clear Coat", "color3f", {0, 0, 0}, 0, 1, "color"), "clear_coat")
+  api_only(remix_plus(add("inputs:pearlescent_color", "Pearlescent Color", "Clear Coat", "color3f", {0, 0, 0}, 0, 1, "color"), "clear_coat"))
     ["tooltip"] = std::string("The colour the albedo turns to at grazing angles.") + pearl_only;
-  remix_plus(add("inputs:pearlescent_weight", "Pearlescent Weight", "Clear Coat", "float", 0.f, 0, 1), "clear_coat")
+  api_only(remix_plus(add("inputs:pearlescent_weight", "Pearlescent Weight", "Clear Coat", "float", 0.f, 0, 1), "clear_coat"))
     ["tooltip"] = std::string("How far the albedo turns to the pearlescent colour at grazing angles. 0 turns it off.") + pearl_only;
-  remix_plus(add("inputs:pearlescent_exponent", "Pearlescent Falloff", "Clear Coat", "float", 3.f, 0.1, 32), "clear_coat")
+  api_only(remix_plus(add("inputs:pearlescent_exponent", "Pearlescent Falloff", "Clear Coat", "float", 3.f, 0.1, 32), "clear_coat"))
     ["tooltip"] = std::string("Higher keeps the tint nearer the silhouette.") + pearl_only;
   // The energy-conserving BSDF's coat beyond weight and roughness (int line).
   constexpr const char* coat_only = "Applies where the energy-conserving BSDF shades the material.";
@@ -506,7 +516,7 @@ Json fields_for(const UsdPrim& selected) {
   // documentation/SecondaryTexcoordLayers.md). The runtime reads them from a
   // plugin's API call (remixapi_MaterialInfoOpaqueDetailLayersEXT and its
   // weights) and from no mod: its material tables have none of them, on any
-  // line, as of tmp/20261208-dev-batch @ 6312d34d. The inputs below are the
+  // line, as of dev @ f65f308e. The inputs below are the
   // API's fields in USD spelling, so the viewport can show them now and the
   // runtime can read the same names later. The mesh's second set is
   // primvars:st1 (scene.cpp); without one the layers read the first.
@@ -515,7 +525,7 @@ Json fields_for(const UsdPrim& selected) {
       " Remix Plus. The viewport shows it. In game, Remix Plus does not read detail layers from a mod yet (only a plugin's API call sets them);"
       " these inputs are kept for when it does.";
     auto layer = [&](Json& field, const char* tooltip, const char* carried_by = "detail_layers") -> Json& {
-      remix_plus(field, carried_by);
+      api_only(remix_plus(field, carried_by));
       field["tooltip"] = std::string(tooltip) + in_game;
       return field;
     };

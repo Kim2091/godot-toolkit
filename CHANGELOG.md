@@ -19,6 +19,8 @@
   inputs, the rest of the OpenPBR coat, fuzz, the film IOR, dielectric specular and specular occlusion.
 - The viewport takes a mesh's texture coordinates as the game does: the first of `primvars:st`, `uv`, `st0`, `st1`,
   `st2` and `UVMap` (it read only `st`), and `primvars:st1` as the second set only when it is not the first.
+- Inputs Remix Plus dev reads only from a plugin's API call (detail layers, clear coat, pearlescent tint) are marked
+  `api_only`: the inspector dims them for every renderer and says "API only".
 - The displacement tooltips mention `rtx.displacement.enableWorldUnitDepth`.
 - A field enabled by a texture or a number (a gobo by its texture, the weights by a layer's strength) no longer breaks
   the inspector.

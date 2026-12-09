@@ -25,7 +25,9 @@ says 1.0.
 What the toolkit authors for Remix Plus, and where each shows. "Dev" is Remix Plus's dev line
 (RemixProjGroup/dxvk-remix `dev` and the batch being prepared for it), "int" its integration line, whose features
 follow to dev later. The inspector puts every row below in the material, mesh or light inspector, and the tooltips say
-the same.
+the same. Inputs the game takes only from a plugin's Remix API call, not from a mod (the detail layers, the clear coat
+and the pearlescent tint), are dimmed with the note "API only" whatever the renderer: a packaged mod with them does
+nothing in game until Remix Plus reads them from USD.
 
 | Feature | What the toolkit writes | Viewport (Remix Plus worker) | In game |
 | --- | --- | --- | --- |

@@ -117,15 +117,18 @@ func run() -> void:
 	# Runtime tags: fields the active renderer does not show are dimmed and stay editable.
 	var shader := MATERIAL + "/Shader|"
 	var dimmed := func(property: String) -> bool: return inspector.controls[shader + property].reset.get_parent().get_child(0).modulate.a < 1.0
+	var note_of := func(property: String) -> String: return inspector.controls[shader + property].reset.get_parent().get_child(0).tooltip_text
 	inspector.set_runtime("", {})
-	check(not dimmed.call("inputs:clear_coat_weight") and not dimmed.call("openremix:subsurface:weight"), "No renderer: nothing is dimmed")
+	check(not dimmed.call("inputs:albedo_tint") and not dimmed.call("openremix:subsurface:weight"), "No renderer: nothing a mod sets is dimmed")
+	check(dimmed.call("inputs:clear_coat_weight") and dimmed.call("inputs:detail_normal_strength") and note_of.call("inputs:clear_coat_weight").contains("API only"),
+		"API-only inputs are dimmed and say so for every renderer")
 	inspector.set_runtime("openremix", {"renderer": "openremix"})
-	check(dimmed.call("inputs:clear_coat_weight") and dimmed.call("inputs:anisotropy") and not dimmed.call("openremix:subsurface:weight") and not dimmed.call("inputs:metallic_constant"),
+	check(dimmed.call("inputs:albedo_tint") and dimmed.call("inputs:anisotropy") and not dimmed.call("openremix:subsurface:weight") and not dimmed.call("inputs:metallic_constant"),
 		"OpenRemix dims Remix Plus and Remix-only fields, not its own or shared ones")
 	inspector.set_runtime("remix", {})
-	check(not dimmed.call("inputs:clear_coat_weight") and dimmed.call("openremix:subsurface:weight"), "Remix before it starts: OpenRemix fields dimmed, Remix Plus ones not yet")
+	check(not dimmed.call("inputs:albedo_tint") and dimmed.call("openremix:subsurface:weight"), "Remix before it starts: OpenRemix fields dimmed, Remix Plus ones not yet")
 	inspector.set_runtime("remix", {"renderer": "remix"})
-	check(dimmed.call("inputs:clear_coat_weight") and not dimmed.call("inputs:anisotropy"), "Stock Remix dims Remix Plus fields")
+	check(dimmed.call("inputs:albedo_tint") and not dimmed.call("inputs:anisotropy"), "Stock Remix dims Remix Plus fields")
 	inspector.set_runtime("remix", {"renderer": "remix", "remix_plus": {"options_unsupported": [], "structs": {
 		"clear_coat": {"revision": 0, "source": "none"}, "texture_transform": {"revision": 1, "source": "unchecked"}}}})
 	check(dimmed.call("inputs:clear_coat_weight") and not dimmed.call("inputs:texture_rotation") and not dimmed.call("inputs:enable_dlss_control_mask") and dimmed.call("inputs:sky_lit_particle"),
@@ -134,8 +137,9 @@ func run() -> void:
 	inspector.set_runtime("remix", {"renderer": "remix", "remix_plus": {"options_unsupported": [], "structs": {
 		"detail_layers": {"revision": 2, "source": "export"}, "detail_layer_weights": {"revision": 1, "source": "export"},
 		"sky_lit_particle": {"revision": 1, "source": "export"}}}})
-	check(not dimmed.call("inputs:detail_normal_strength") and not dimmed.call("inputs:layer_mask_vertex_threshold") and not dimmed.call("inputs:sky_lit_particle"),
-		"A dev runtime with the second texture coordinate set shows the detail layers and sky-lit particles")
+	check(not dimmed.call("inputs:sky_lit_particle") and not note_of.call("inputs:detail_normal_strength").contains("Not shown") and
+		not note_of.call("inputs:layer_mask_vertex_threshold").contains("Not shown") and note_of.call("inputs:detail_normal_strength").contains("API only"),
+		"A dev runtime with the second texture coordinate set shows the detail layers (still API only in game) and sky-lit particles")
 	check(dimmed.call("inputs:bsdf_model") and dimmed.call("inputs:fuzz_weight") and dimmed.call("inputs:specular_occlusion_constant"),
 		"Integration-line inputs stay dimmed: the viewport does not send them")
 	check(inspector.controls[shader + "inputs:bsdf_model"].reset.get_parent().get_child(0).tooltip_text.contains("upcoming"), "Integration-line inputs say they are upcoming")

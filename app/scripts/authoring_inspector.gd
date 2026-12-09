@@ -179,7 +179,16 @@ func set_runtime(renderer_name: String, capabilities: Dictionary) -> void:
 # tell yet. A field's "runtimes" lists those that show it (absent: all); OpenRemix's
 # own fields say "openremix": true. A Remix Plus field may name the struct that
 # carries it ("requires"), which the runtime reports in capabilities.remix_plus.
+# A field the game takes only from a plugin's Remix API call, never from a mod
+# ("api_only"), is noted whatever the renderer: a packaged mod with it does nothing.
 func runtime_note(field: Dictionary) -> String:
+	var note := _renderer_note(field)
+	if field.get("api_only", false):
+		var api := "API only: the game does not read it from a mod yet; only a plugin's Remix API call sets it."
+		return api if note.is_empty() else api + " " + note
+	return note
+
+func _renderer_note(field: Dictionary) -> String:
 	if active_renderer.is_empty():
 		return ""
 	var runtimes: Array = field.get("runtimes", ["openremix"] if field.get("openremix", false) else [])
