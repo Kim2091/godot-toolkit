@@ -4,8 +4,9 @@
 
 ### Remix Plus
 
-- The Remix Logic catalogue is the runtime's from `tmp/20261208-dev-batch` at `6312d34d`: 80 components and 1671
-  options, with `rtx.particles.skyAmbientScale` new.
+- The Remix Logic catalogue is the runtime's from `dev` at `f65f308e`: 80 components and 1676 options, with
+  `rtx.particles.skyAmbientScale`, `rtx.hostImport.enableMaterialDielectricSpecular`,
+  `rtx.hostImport.enableDielectricSpecularDirectOnly` and `rtx.specularOcclusion.*` new.
 - Meshes keep a second texture coordinate set (`primvars:st1`): model import writes a model's second UV channel, the
   scene JSON carries it as `uvs1`, and the Remix Plus worker sends it as `remixapi_MeshInfoSecondaryTexcoordEXT`.
 - Detail layers (a detail normal map and a masked layer on the second set, with vertex colour weights) on opaque
