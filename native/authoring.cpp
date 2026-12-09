@@ -181,8 +181,9 @@ Json fields_for(const UsdPrim& selected) {
     }
     // Light gobos (Remix Plus dev line, documentation/LightGobos.md, rtx_lights_data.cpp):
     // a texture a spot light projects. Read from a mod's SphereLight with shaping;
-    // writing one applies the shaping (set_authoring_property). No API struct on
-    // the dev line carries them, so the viewport does not show them.
+    // writing one applies the shaping (set_authoring_property). Dev's API struct
+    // (remixapi_LightInfoGoboEXT, 1.8) names the texture by a hash the worker has no
+    // upload for yet, so the viewport does not show them.
     if (type == "SphereLight") {
       constexpr const char* in_game = " Remix Plus, in game only: the viewport does not show gobos.";
       auto gobo = [&](const char* name, const char* label, const char* group, const char* gtype, Json fallback, double minimum, double maximum,
