@@ -102,7 +102,7 @@ private:
     if (!endpoint_.empty()) {
       unlink(endpoint_.c_str());
       // What the frame relay layer of a worker under Wine leaves beside the socket.
-      unlink((endpoint_ + ".status").c_str()); unlink((endpoint_ + ".status.part").c_str());
+      unlink((endpoint_ + ".status").c_str()); unlink((endpoint_ + ".status.part").c_str()); unlink((endpoint_ + ".frames").c_str());
     }
     if (!directory_.empty()) rmdir(directory_.c_str());
 #endif

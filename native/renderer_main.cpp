@@ -295,6 +295,13 @@ public:
       std::string status;
       std::getline(std::ifstream(native_path(message.at("frame_relay").get<std::string>())), status);
       while (!status.empty() && (status.back() == '\r' || status.back() == ' ')) status.pop_back();
+      if (status == "ok") {
+        // The layer copies a present only when asked to, and counts its copies (frame_relay_layer.cpp).
+        relay_status_ = message.at("frame_relay").get<std::string>();
+        auto counters = relay_status_.substr(0, relay_status_.rfind(".status")) + ".frames";
+        relay_counters_ = CreateFileW(native_path(counters).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (relay_counters_ == INVALID_HANDLE_VALUE) status = "the worker could not open the frame counter file";
+      }
       if (status == "ok") shared_ = true;
       else {
         export_error = status.empty() ? "The frame relay Vulkan layer did not load in the renderer worker" : "The frame relay could not share frames: " + status;
@@ -639,6 +646,10 @@ public:
       checked(api_.DrawInstance(&instance), "DrawInstance");
     }
     for (auto light : lights_) checked(api_.DrawLightInstance(light), "DrawLightInstance");
+#ifdef _WIN32
+    // Ask the frame relay for one copy, unless one it made is still to be reported.
+    if (relay_counters_ != INVALID_HANDLE_VALUE && relay_reported_ == relay_requested_) relay_counter(0, ++relay_requested_, true);
+#endif
     remixapi_PresentInfo present{}; present.sType = REMIXAPI_STRUCT_TYPE_PRESENT_INFO;
     checked(api_.Present(&present), "Present");
     if (frame_ == 0 && !openremix_) {
@@ -648,6 +659,30 @@ public:
       checked(api_.SetConfigVariable("rtx.enableStochasticAlphaBlend", "True"), "Enable alpha blending in the viewport");
     }
     Json result{{"status", "presented"}, {"revision", revision_}, {"frame", ++frame_}};
+#ifdef _WIN32
+    if (relay_counters_ != INVALID_HANDLE_VALUE) {
+      // The editor may wait for the shared frame only when this present was copied into it.
+      // The runtime presents on its own thread after Present returns, so wait for the copy: the editor's wait on
+      // "ready" is valid only once the copy that signals it is submitted. A frame that takes longer is reported
+      // by a later request.
+      uint64_t copied = relay_reported_;
+      const auto waiting_since = GetTickCount64();
+      for (unsigned tries = 0;; ++tries) {
+        relay_counter(8, copied, false);
+        if (copied > relay_reported_ || GetTickCount64() - waiting_since > 2000) break;
+        if (tries < 2000) SwitchToThread(); else Sleep(1);
+      }
+      const bool fresh = copied > relay_reported_;
+      result["shared_frame"] = fresh;
+      if (fresh) { relay_reported_ = copied; relay_misses_ = 0; }
+      else if (++relay_misses_ == 1) relay_missing_since_ = GetTickCount64();
+      else if (relay_misses_ >= 30 && GetTickCount64() - relay_missing_since_ > 30000) {
+        std::string status;
+        std::getline(std::ifstream(native_path(relay_status_)), status);
+        throw std::runtime_error(status.rfind("stopped", 0) == 0 ? "The frame relay " + status : "The frame relay copied no frame for 30 seconds");
+      }
+    }
+#endif
     if (openremix_) {
       remixapi_BackendCapabilitiesEXT backend{}; backend.structSize = sizeof(backend);
       remixapi_ReconstructionDiagnosticsEXT reconstruction{}; reconstruction.structSize = sizeof(reconstruction);
@@ -1127,6 +1162,18 @@ private:
   bool openremix_ = false, pathtrace_ = false, fsr_ = false, nrd_ = false, taa_ = false;
   bool running_ = false;
   bool shared_ = false;
+#ifdef _WIN32
+  // Reads or writes one of the two counters the frame relay layer shares with this worker.
+  void relay_counter(DWORD offset, uint64_t& value, bool write) {
+    OVERLAPPED at{}; at.Offset = offset;
+    DWORD done = 0;
+    const BOOL ok = write ? WriteFile(relay_counters_, &value, sizeof(value), &done, &at) : ReadFile(relay_counters_, &value, sizeof(value), &done, &at);
+    if (!ok || done != sizeof(value)) throw std::runtime_error("Could not use the frame relay's counter file");
+  }
+  HANDLE relay_counters_ = INVALID_HANDLE_VALUE;
+  std::string relay_status_;
+  uint64_t relay_requested_ = 0, relay_reported_ = 0, relay_misses_ = 0, relay_missing_since_ = 0;
+#endif
   bool dlss_ = false;
   bool ray_reconstruction_ = false;
   // The pinned Linux native renderer compiles out NIS with NO_VENDOR_APIS.

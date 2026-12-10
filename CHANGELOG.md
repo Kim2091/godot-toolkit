@@ -32,6 +32,8 @@ Checked against Remix Plus (RemixProjGroup/dxvk-remix) `dev` at `1ee4a2c`, Remix
 - The Linux editor shows Remix Plus in the viewport: it runs the Windows worker under Wine, and a Vulkan layer in
   that worker (`VK_LAYER_OPENTOOLKIT_frame_relay`) shares its frames with the editor. `bootstrap.py remix-plus`
   cross-builds the worker on Linux (README, "Remix Plus on Linux").
+- The worker and the layer count the frames asked for and copied, so the editor waits for a shared frame only when
+  its copy is submitted: the runtime presents on its own thread, after the worker's `Present` call has returned.
 - In the embedded viewport the worker keeps the runtime's welcome guide and message boxes off, on Windows too.
 
 ### Remix Plus meshes and lights

@@ -103,9 +103,17 @@ handles, and the file descriptors behind a Vulkan image exist only on the Linux 
 loads a small Vulkan layer into the worker, `VK_LAYER_OPENTOOLKIT_frame_relay` (`native/frame_relay_layer.cpp`, built
 as `build/frame_relay/`). The Vulkan loader Wine uses puts it below Wine's own Vulkan translation, where it sees the
 real device. When the runtime creates its device, the layer creates the shared image and the semaphores there, as
-the native runtime does, and sends them to the editor's socket. At each present it copies the presented image into
-the shared image on the GPU, waits until the copy is done, and lets the present go on to the worker's hidden window.
-The editor side is unchanged: it imports the same descriptor and copies the image when "ready" is signaled.
+the native runtime does, and sends them to the editor's socket. For each frame the editor asks for, it copies the
+presented image into the shared image on the GPU, waits until the copy is done, and lets the present go on to the
+worker's hidden window. The editor side is unchanged: it imports the same descriptor and copies the image when
+"ready" is signaled.
+
+The runtime presents on a thread of its own, after the worker's `Present` call has returned, and may present more
+or fewer images than the editor asked for. The editor may wait on "ready" only for a copy that was really
+submitted, so the worker and the layer count: a small file beside the socket (`<socket>.frames`) holds the number
+of frames the worker asked for and the number the layer copied. The layer copies a present only when one is asked
+for, and the worker answers a frame request only when the copy is there (`shared_frame` in the answer says whether
+it is; the editor waits for the shared image only then). If the layer has to stop, the worker reports its reason.
 
 The layer is enabled only for the worker the editor starts, through `VK_INSTANCE_LAYERS` and `VK_ADD_LAYER_PATH` in
 that process's environment, and does nothing without `OPENTOOLKIT_FRAME_CHANNEL`. It writes `ok` or the reason it
@@ -113,17 +121,24 @@ could not share frames beside the socket; if it could not (or the layer is missi
 its own window and the status line says why. `OPENTOOLKIT_FRAME_RELAY_LOG=1` makes it report the cost of its copies
 in the renderer log.
 
-The copy costs about 0.1 ms a frame at 960x540 on an RTX 5080 (0.02 to 0.06 ms to record and submit it, 0.04 to
-0.1 ms until the GPU has finished it), measured with `OPENTOOLKIT_FRAME_RELAY_LOG=1`.
+The copy takes 0.02 to 0.06 ms of the worker's time a frame to record and submit (960x540, RTX 5080, measured with
+`OPENTOOLKIT_FRAME_RELAY_LOG=1`). The layer then waits until the GPU has finished it: 0.04 to 0.1 ms after a cheap
+frame (the runtime's progress screen), 1 to 4 ms with a path-traced scene, because the copy is queued behind the
+frame's own rendering.
 
 On a first run the runtime compiles its shaders and shows its progress screen in the viewport until they are ready.
+That can take 10 minutes or more (one pipeline, `composite_sky_provider`, took most of it on the test machine); later
+runs start from the caches in well under a second.
 
-`app/tests/remix_plus_viewport_smoke.gd` (run by `bootstrap.py gpu-test` when the worker is built) checks that the
-viewport shows the shared frames and that an edit of an energy-conserving BSDF input (fuzz) changes the image.
+`bootstrap.py gpu-test` runs two tests of this when the worker is built. `app/tests/remix_plus_viewport_smoke.gd`
+checks that the viewport shows the shared frames and that an edit of an energy-conserving BSDF input (fuzz) changes
+the image. `app/tests/remix_plus_handover_stress.gd` keeps one session busy: a material edit per frame, bursts of
+edits right behind an edited frame, output size changes and a worker restart, with frames arriving throughout.
 
 Limits: DLSS needs NVIDIA's NGX libraries in the Wine prefix (Proton ships them; plain Wine does not), otherwise the
 runtime falls back to its other upscalers. A runtime that presents in an sRGB swapchain format other than
-`R8G8B8A8_SRGB` shows darker than it is (the layer logs it); Remix Plus presents in `B8G8R8A8_UNORM`. The portable package does not include the Plus worker.
+`R8G8B8A8_SRGB` shows darker than it is (the layer logs it); Remix Plus presents in `R8G8B8A8_UNORM`, which is
+copied as it is. The portable package does not include the Plus worker.
 
 ## Remix Logic
 

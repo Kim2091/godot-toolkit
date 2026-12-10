@@ -246,7 +246,8 @@ func _deliver(response: Dictionary, worker_generation: int) -> void:
 	elif response.get("request_op") == "frame":
 		if response.get("result", {}).has("render_settings"):
 			effective_settings = response.result.render_settings
-		if shared_frames and response.get("result", {}).get("status") == "presented":
+		# A relayed worker says whether this present reached the shared frame; without a new frame there is nothing to wait for.
+		if shared_frames and response.get("result", {}).get("status") == "presented" and response.result.get("shared_frame", true):
 			# The next frame waits until the copy's release is submitted.
 			copy_context = response.get("view_context", {}).duplicate(true)
 			gpu.copy_frame()

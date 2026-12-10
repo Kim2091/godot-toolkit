@@ -36,6 +36,17 @@ func check_wine_launch() -> void:
 	DirAccess.remove_absolute(directory.path_join("frame_relay"))
 	DirAccess.remove_absolute(directory)
 
+# A relayed worker's present that did not reach the shared frame: the editor must not wait for the shared image
+# (nothing will signal it), and asks for the next frame.
+func check_uncopied_frame() -> void:
+	var client := RendererClient.new()
+	client.set_process(false)
+	client.shared_frames = true
+	client.frame_pending = true
+	client._deliver({"ok": true, "request_op": "frame", "result": {"status": "presented", "shared_frame": false}}, client.generation)
+	check(not client.frame_pending and client.copy_context.is_empty(), "A present that was not copied must not start a copy of the shared frame")
+	client.free()
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -84,5 +95,6 @@ func run() -> void:
 	client.stop_worker()
 	check(client.process.is_empty() and client.writer == null, "Worker shutdown must complete after large transfers")
 	check_wine_launch()
+	check_uncopied_frame()
 	print("Renderer transport: %d failures" % failures)
 	quit(1 if failures else 0)

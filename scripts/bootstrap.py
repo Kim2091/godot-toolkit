@@ -401,6 +401,7 @@ def main():
         except (OSError, ValueError): plus_runtime = ""
         if plus_worker.exists() and plus_runtime.lower().endswith(".dll") and (WINDOWS or shutil.which(wine())):
             run([godot_binary(), "--path", ROOT / "app", "--script", "res://tests/remix_plus_viewport_smoke.gd"])
+            run([godot_binary(), "--path", ROOT / "app", "--script", "res://tests/remix_plus_handover_stress.gd"])
         if not WINDOWS:
             if args.openremix_library: ENV["OPENREMIX_RUNTIME_PATH"] = str(args.openremix_library.resolve())
             run([godot_binary(), "--gpu-validation", "--gpu-abort", "--path", ROOT / "app", "--script", "res://tests/openremix_smoke.gd"])

@@ -10,9 +10,10 @@
 // On the first device with a swapchain it creates the image and the two
 // semaphores of EditorSharedFrame (shared_frame.h), exactly as the native
 // runtime's remixapi_EditorConfigureSharedFrame does, and sends their file
-// descriptors to the editor's frame channel. At every present it copies the
-// presented image into the shared image: the copy waits on "released" (the
-// editor is done with the previous frame) and signals "ready".
+// descriptors to the editor's frame channel. At a present for which the worker
+// asked for a frame (the counters in <socket>.frames) it copies the presented
+// image into the shared image: the copy waits on "released" (the editor is done
+// with the previous frame) and signals "ready".
 //
 // It is enabled by the editor only, for the worker it starts:
 //   VK_INSTANCE_LAYERS=VK_LAYER_OPENTOOLKIT_frame_relay, VK_ADD_LAYER_PATH=<folder of the manifest>
@@ -33,6 +34,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -71,6 +73,11 @@ struct Relay {
   VkFence fence = VK_NULL_HANDLE;
   uint64_t frames = 0;
   double record_ms = 0, wait_ms = 0;
+  // "<channel>.frames": the worker's count of frames it asked for (8 bytes), then this layer's count of frames it
+  // copied (8 bytes). A present is copied only when the worker asked for one more frame than was copied, so the
+  // editor's waits on "ready" and the signals here stay paired whatever the runtime presents by itself.
+  int counters = -1;
+  uint64_t copied = 0;
 };
 
 struct DeviceData {
@@ -117,6 +124,14 @@ DeviceData* device_of(const void* handle) {
 bool logging() {
   static const bool enabled = [] { const char* value = getenv("OPENTOOLKIT_FRAME_RELAY_LOG"); return value && *value && *value != '0'; }();
   return enabled;
+}
+// OPENTOOLKIT_FRAME_RELAY_LOG=2: one line per present and per swapchain, to find a present that went missing.
+bool tracing() {
+  static const bool enabled = [] { const char* value = getenv("OPENTOOLKIT_FRAME_RELAY_LOG"); return value && *value == '2'; }();
+  return enabled;
+}
+double clock_seconds() {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 double milliseconds(std::chrono::steady_clock::time_point since) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
@@ -165,6 +180,7 @@ void destroy_relay(DeviceData& d) {
   for (auto semaphore : {r.ready, r.released, r.presentable}) if (semaphore) d.DestroySemaphore(d.device, semaphore, nullptr);
   if (r.image) d.DestroyImage(d.device, r.image, nullptr);
   if (r.memory) d.FreeMemory(d.device, r.memory, nullptr);
+  if (r.counters >= 0) close(r.counters);
   r = Relay{};
 }
 
@@ -236,6 +252,10 @@ void create_relay(DeviceData& d) {
   if (!send_frame(channel, frame, error)) return fail(error);
   // The editor holds its own copies now.
   for (int fd : {frame.memory_fd, frame.ready_fd, frame.released_fd}) close(fd);
+  const auto counters = std::string(channel) + ".frames";
+  r.counters = open(counters.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  const uint64_t zeros[2]{};
+  if (r.counters < 0 || pwrite(r.counters, zeros, sizeof(zeros), 0) != sizeof(zeros)) return fail("could not create the frame counter file");
   r.active = true;
   write_status("ok");
 }
@@ -250,14 +270,22 @@ bool decoded_by_blit(VkFormat format) {
   }
 }
 
+// The worker reads the reason from the status file when its frames stop being copied.
 void stop_relay(DeviceData& d, const char* reason) {
   d.relay.active = false;
-  fprintf(stderr, "Frame relay stopped: %s\n", reason);
+  write_status(std::string("stopped: ") + reason);
+}
+
+// The frame the worker asked for and that is not copied yet, or 0.
+uint64_t frame_wanted(const Relay& r) {
+  uint64_t requested = 0;
+  if (r.counters < 0 || pread(r.counters, &requested, sizeof(requested), 0) != sizeof(requested)) return 0;
+  return requested > r.copied ? requested : 0;
 }
 
 // Records and submits the copy of a presented image. On success the present
 // waits on relay.presentable instead of the application's semaphores.
-bool copy_frame(DeviceData& d, VkQueue queue, const VkPresentInfoKHR& present) {
+bool copy_frame(DeviceData& d, VkQueue queue, const VkPresentInfoKHR& present, uint64_t wanted) {
   auto& r = d.relay;
   const auto started = std::chrono::steady_clock::now();
   const auto swapchain = d.swapchains.find(present.pSwapchains[0]);
@@ -340,7 +368,11 @@ bool copy_frame(DeviceData& d, VkQueue queue, const VkPresentInfoKHR& present) {
   // returns as soon as the GPU has drawn and copied the frame.
   const auto waited = d.WaitForFences(d.device, 1, &r.fence, VK_TRUE, 30ull * 1000 * 1000 * 1000);
   if (waited != VK_SUCCESS) stop_relay(d, "the frame copy did not finish; the editor did not release the previous frame");
-  else d.ResetFences(d.device, 1, &r.fence);
+  else {
+    d.ResetFences(d.device, 1, &r.fence);
+    r.copied = wanted;
+    if (pwrite(r.counters, &r.copied, sizeof(r.copied), sizeof(uint64_t)) != sizeof(r.copied)) stop_relay(d, "could not write the frame counter");
+  }
   if (logging()) {
     r.record_ms += std::chrono::duration<double, std::milli>(submitted - started).count(); r.wait_ms += milliseconds(submitted);
     if (++r.frames % 100 == 0) {
@@ -356,10 +388,17 @@ VKAPI_ATTR VkResult VKAPI_CALL relay_QueuePresentKHR(VkQueue queue, const VkPres
   auto* d = device_of(queue);
   std::lock_guard lock(d->mutex);
   VkPresentInfoKHR patched = *present;
-  if (d->relay.active && present->swapchainCount >= 1 && copy_frame(*d, queue, *present)) {
-    patched.waitSemaphoreCount = 1; patched.pWaitSemaphores = &d->relay.presentable;
-  }
-  return d->QueuePresentKHR(queue, &patched);
+  static uint64_t presents = 0;
+  const uint64_t number = ++presents;
+  if (tracing()) fprintf(stderr, "Frame relay trace %.3f: present %llu begins (relay %s, %u swapchains)\n", clock_seconds(),
+    static_cast<unsigned long long>(number), d->relay.active ? "on" : "off", present->swapchainCount);
+  const uint64_t wanted = d->relay.active && present->swapchainCount >= 1 ? frame_wanted(d->relay) : 0;
+  const bool copied = wanted && copy_frame(*d, queue, *present, wanted);
+  if (copied) { patched.waitSemaphoreCount = 1; patched.pWaitSemaphores = &d->relay.presentable; }
+  const auto result = d->QueuePresentKHR(queue, &patched);
+  if (tracing()) fprintf(stderr, "Frame relay trace %.3f: present %llu %s, result %d\n", clock_seconds(),
+    static_cast<unsigned long long>(number), copied ? "copied" : wanted ? "not copied" : "not asked for", int(result));
+  return result;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL relay_CreateSwapchainKHR(VkDevice device, const VkSwapchainCreateInfoKHR* info, const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain) {
@@ -379,6 +418,8 @@ VKAPI_ATTR VkResult VKAPI_CALL relay_CreateSwapchainKHR(VkDevice device, const V
     entry.images.resize(count);
     if (d->GetSwapchainImagesKHR(device, *swapchain, &count, entry.images.data()) != VK_SUCCESS) entry.images.clear();
   }
+  if (tracing()) fprintf(stderr, "Frame relay trace %.3f: swapchain created, %ux%u, format %d, %zu images\n", clock_seconds(),
+    entry.extent.width, entry.extent.height, int(entry.format), entry.images.size());
   std::lock_guard lock(d->mutex);
   d->swapchains[*swapchain] = std::move(entry);
   return result;
