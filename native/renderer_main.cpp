@@ -283,13 +283,14 @@ public:
     // effect as textures are first registered, so set it before the scene arrives.
     checked(api_.SetConfigVariable("rtx.texturemanager.samplerFeedbackEnable", "False"), "Keep viewport textures at full resolution");
 #ifdef REMIX_PLUS_API
-    // The energy-conserving BSDF at "Opt-in materials only", as a mod whose
-    // materials opt in sets it: materials with BSDF Model "Energy-conserving"
-    // show their OpenPBR inputs, every other material keeps the legacy look.
-    // Only where the runtime reads the OpenPBR struct; an older runtime without
-    // the option records it as unsupported.
+    // The energy-conserving BSDF at "All opaque materials", the runtime's
+    // default: every opaque material shows its OpenPBR inputs, as in a game that
+    // leaves the mode alone. Set here because Remix Plus builds from before
+    // that default start at Legacy, where the inputs would never show. Only
+    // where the runtime reads the OpenPBR struct; an older runtime without the
+    // option records it as unsupported.
     if (plus_support_.reads(remix_plus::open_pbr_type))
-      optional_options_.apply(Json{{"rtx.opaqueMaterial.energyConservingBsdf.mode", "1"}},
+      optional_options_.apply(Json{{"rtx.opaqueMaterial.energyConservingBsdf.mode", "2"}},
                               [&](const char* key, const char* value) { return api_.SetConfigVariable(key, value); });
 #endif
     }

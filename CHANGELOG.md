@@ -10,9 +10,11 @@ Checked against Remix Plus (RemixProjGroup/dxvk-remix) `dev` at `1ee4a2c`, Remix
   weight, colour (also the F82 metal tint) and IOR, the coat's colour, IOR, darkening, weight map and roughness ramp,
   fuzz (`inputs:fuzz_weight/_color/_roughness`) and the thin-film IOR. Names, USD types, ranges and defaults are the
   runtime's. The tooltips say they act only where the runtime's energy-conserving BSDF shades the material
-  (`rtx.opaqueMaterial.energyConservingBsdf.mode`, Legacy by default).
+  (`rtx.opaqueMaterial.energyConservingBsdf.mode`: 2, every opaque material, is the default; a project that sets 0
+  keeps the legacy look).
 - The viewport sends them as `remixapi_MaterialInfoOpenPbrEXT` (API 1.12) where the runtime reports the struct, all
-  but the coat weight map, and sets the energy-conserving BSDF's mode to "Opt-in materials only" there.
+  but the coat weight map, and sets the energy-conserving BSDF's mode to "All opaque materials" there, the runtime's
+  default.
 - Clear coat and pearlescent tint: Remix Plus reads them from a mod as well as from the API. An unset coat roughness
   is 0.05, as in the runtime.
 - Dielectric specular and specular occlusion (`inputs:dielectric_specular`, `..._direct_only`,

@@ -83,7 +83,8 @@ Json fields_for(const UsdPrim& selected) {
   // names, USD types, ranges and defaults below are dev's. The runtime reads the
   // constants with UncheckedGet, so the types must match exactly. They act only
   // where that BSDF shades the material: its mode
-  // (rtx.opaqueMaterial.energyConservingBsdf.mode) is Legacy by default.
+  // (rtx.opaqueMaterial.energyConservingBsdf.mode) is 2, every opaque material,
+  // by default; a project that sets 0 keeps the legacy look.
   // The viewport sends them through remixapi_MaterialInfoOpenPbrEXT (API 1.12),
   // all but the coat weight map.
   auto openpbr = [&](Json& field, const std::string& tooltip) -> Json& {
@@ -489,9 +490,10 @@ Json fields_for(const UsdPrim& selected) {
     remix_plus(model, "open_pbr");
     model["tooltip"] = "Opts the material in to Remix Plus's energy-conserving BSDF, which keeps rough materials from losing or gaining light "
                        "and adds the OpenPBR inputs of this group, the coat's extra inputs and fuzz. The runtime's "
-                       "rtx.opaqueMaterial.energyConservingBsdf.mode decides: at 'Legacy' (0, the default) no material uses it, at "
-                       "'Opt-in materials only' (1) only materials that opt in here, at 'All opaque materials' (2) every opaque material. "
-                       "A mod whose materials opt in sets mode 1 in its rtx.conf.";
+                       "rtx.opaqueMaterial.energyConservingBsdf.mode decides: at 'All opaque materials' (2, the default) every opaque "
+                       "material uses it, opted in or not; at 'Opt-in materials only' (1) only materials that opt in here; at 'Legacy' (0) "
+                       "none. A project that sets mode 1 in its rtx.conf keeps the legacy look for every material that does not opt in, "
+                       "and one that sets 0 keeps it for all. The viewport uses mode 2.";
     openpbr(add("inputs:base_diffuse_roughness", "Diffuse Roughness", "Energy-conserving BSDF", "float", 0.f, 0, 1),
       "The diffuse lobe's roughness: 0 is Lambert, higher flattens rough surfaces toward the light, like dry clay, concrete or dust.");
     openpbr(add("inputs:specular_weight", "Specular Weight", "Energy-conserving BSDF", "float", 1.f, 0, 1),
