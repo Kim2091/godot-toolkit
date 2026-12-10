@@ -60,6 +60,7 @@ struct Swapchain {
 struct Relay {
   bool active = false;
   bool written = false;
+  bool frames_warned = false;
   uint32_t width = 0, height = 0;
   VkImage image = VK_NULL_HANDLE;
   VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -239,13 +240,12 @@ void create_relay(DeviceData& d) {
   write_status("ok");
 }
 
-// A copy into R8G8B8A8_UNORM keeps the presented values only from formats that
-// store them the same way: a blit from an sRGB format would decode them.
-bool copyable(VkFormat format) {
+// A blit into R8G8B8A8_UNORM keeps the presented values only from formats that
+// store them the same way: from an sRGB format it decodes them, and the
+// viewport comes out too dark. R8G8B8A8_SRGB of the same size is copied instead.
+bool decoded_by_blit(VkFormat format) {
   switch (format) {
-    case VK_FORMAT_B8G8R8A8_UNORM: case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_A8B8G8R8_UNORM_PACK32:
-    case VK_FORMAT_A2B10G10R10_UNORM_PACK32: case VK_FORMAT_A2R10G10B10_UNORM_PACK32: case VK_FORMAT_R8G8B8A8_SRGB:
-      return true;
+    case VK_FORMAT_B8G8R8A8_SRGB: case VK_FORMAT_A8B8G8R8_SRGB_PACK32: case VK_FORMAT_R8G8B8A8_SRGB: return true;
     default: return false;
   }
 }
@@ -264,7 +264,6 @@ bool copy_frame(DeviceData& d, VkQueue queue, const VkPresentInfoKHR& present) {
   const auto family = d.queues.find(queue);
   if (swapchain == d.swapchains.end() || present.pImageIndices[0] >= swapchain->second.images.size()) { stop_relay(d, "unknown swapchain"); return false; }
   if (family == d.queues.end()) { stop_relay(d, "unknown present queue"); return false; }
-  if (!copyable(swapchain->second.format)) { stop_relay(d, "the runtime presents in a format the editor cannot take"); return false; }
   if (r.pool_family != family->second) {
     if (r.pool) d.DestroyCommandPool(d.device, r.pool, nullptr);
     r.pool = VK_NULL_HANDLE; r.commands = VK_NULL_HANDLE; r.pool_family = UINT32_MAX;
@@ -301,7 +300,12 @@ bool copy_frame(DeviceData& d, VkQueue queue, const VkPresentInfoKHR& present) {
   to.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
   d.CmdPipelineBarrier(r.commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
   const VkImageSubresourceLayers layers{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-  if (swapchain->second.format == VK_FORMAT_R8G8B8A8_SRGB && extent.width == r.width && extent.height == r.height) {
+  const bool same_bytes = swapchain->second.format == VK_FORMAT_R8G8B8A8_SRGB && extent.width == r.width && extent.height == r.height;
+  if (!same_bytes && decoded_by_blit(swapchain->second.format) && !r.frames_warned) {
+    r.frames_warned = true;
+    fprintf(stderr, "Frame relay: the runtime presents in an sRGB format (%d); the viewport shows it darker than it is\n", int(swapchain->second.format));
+  }
+  if (same_bytes) {
     // The same bytes, kept encoded.
     VkImageCopy region{}; region.srcSubresource = region.dstSubresource = layers; region.extent = {r.width, r.height, 1};
     d.CmdCopyImage(r.commands, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, r.image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);

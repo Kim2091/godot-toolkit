@@ -27,6 +27,13 @@ Checked against Remix Plus (RemixProjGroup/dxvk-remix) `dev` at `1ee4a2c`, Remix
 - Animate Emission Only and the texture transform on glass and water too.
 - The thin-walled transmission and SCCR world-unit displacement tooltips describe what the runtime does.
 
+### Remix Plus on Linux
+
+- The Linux editor shows Remix Plus in the viewport: it runs the Windows worker under Wine, and a Vulkan layer in
+  that worker (`VK_LAYER_OPENTOOLKIT_frame_relay`) shares its frames with the editor. `bootstrap.py remix-plus`
+  cross-builds the worker on Linux (README, "Remix Plus on Linux").
+- In the embedded viewport the worker keeps the runtime's welcome guide and message boxes off, on Windows too.
+
 ### Remix Plus meshes and lights
 
 - Meshes keep a second texture coordinate set (`primvars:st1`): model import writes a model's second UV channel, the

@@ -62,7 +62,8 @@ sprite sheet, second texture coordinate set, detail layers), `REMIX_PLUS_HEADER_
 Remix Plus's API headers include `windows.h`, so `remix-renderer-plus` and `remix_plus_submission_tests` are Windows
 programs: on other systems CMake warns and skips them. On Linux they cross-build with clang-cl and an
 [xwin](https://github.com/Jake-Shadle/xwin) Windows SDK, as the runtime's own Linux builds do (its
-`scripts-common/xwin/clang-cl` wrapper sets the SDK paths from `DXVK_XWIN_ROOT`), and the tests run under Wine:
+`scripts-common/xwin/clang-cl` wrapper sets the SDK paths from `DXVK_XWIN_ROOT`), and the tests run under Wine.
+`python scripts/bootstrap.py remix-plus --remix-plus-source <dxvk-remix>` does this on Linux (next section); by hand:
 
 ```sh
 CL=<dxvk-remix>/scripts-common/xwin/clang-cl
@@ -77,8 +78,52 @@ wine remix_plus_submission_tests.exe
 
 Add `/DREMIX_PLUS_HEADER_MATERIAL_EXTS=1`, `/DREMIX_PLUS_HEADER_SKY_LIT_PARTICLE=1` and
 `/DREMIX_PLUS_HEADER_OPEN_PBR=1` with headers that declare those structs (current Remix Plus `dev` declares all of
-them); CMake detects them. The Linux editor cannot use
-such a worker: its frames reach Godot as Vulkan opaque file descriptors over a Unix socket (SCM_RIGHTS), which a Windows worker under Wine cannot send.
+them); CMake and `bootstrap.py` detect them.
+
+## Remix Plus on Linux
+
+Remix Plus's runtime is a Windows `d3d9.dll`, so the Linux editor runs the Windows worker under Wine and shows its
+frames in the viewport like any other renderer's:
+
+```sh
+export DXVK_XWIN_ROOT=<xwin Windows SDK>     # as for the runtime's own Linux build
+python scripts/bootstrap.py remix-plus --remix-plus-source <built Remix Plus checkout>
+python scripts/bootstrap.py run
+```
+
+`remix-plus` builds the editor, cross-builds `build/remix-renderer-plus.exe` and registers the checkout's
+`_output/d3d9.dll` as the Remix renderer's runtime. When the Remix renderer's runtime is a `.dll`, the editor starts
+that worker with Wine (`wine` on the `PATH`, or `REMIX_WINE`). Without `WINEPREFIX` the worker gets a Wine prefix of
+its own in the editor's data folder, created on first use (which takes about a minute); with it, that prefix is
+used. Wine needs a working Vulkan driver; nothing has to be installed into the prefix.
+
+How the frames get to the editor. The native Linux worker hands Godot a Vulkan image and two semaphores as file
+descriptors over a Unix socket (`native/shared_frame.h`). A Windows program under Wine cannot: Wine gives it Windows
+handles, and the file descriptors behind a Vulkan image exist only on the Linux side of the process. So the editor
+loads a small Vulkan layer into the worker, `VK_LAYER_OPENTOOLKIT_frame_relay` (`native/frame_relay_layer.cpp`, built
+as `build/frame_relay/`). The Vulkan loader Wine uses puts it below Wine's own Vulkan translation, where it sees the
+real device. When the runtime creates its device, the layer creates the shared image and the semaphores there, as
+the native runtime does, and sends them to the editor's socket. At each present it copies the presented image into
+the shared image on the GPU, waits until the copy is done, and lets the present go on to the worker's hidden window.
+The editor side is unchanged: it imports the same descriptor and copies the image when "ready" is signaled.
+
+The layer is enabled only for the worker the editor starts, through `VK_INSTANCE_LAYERS` and `VK_ADD_LAYER_PATH` in
+that process's environment, and does nothing without `OPENTOOLKIT_FRAME_CHANNEL`. It writes `ok` or the reason it
+could not share frames beside the socket; if it could not (or the layer is missing), the worker shows its preview in
+its own window and the status line says why. `OPENTOOLKIT_FRAME_RELAY_LOG=1` makes it report the cost of its copies
+in the renderer log.
+
+The copy costs about 0.1 ms a frame at 960x540 on an RTX 5080 (0.02 to 0.06 ms to record and submit it, 0.04 to
+0.1 ms until the GPU has finished it), measured with `OPENTOOLKIT_FRAME_RELAY_LOG=1`.
+
+On a first run the runtime compiles its shaders and shows its progress screen in the viewport until they are ready.
+
+`app/tests/remix_plus_viewport_smoke.gd` (run by `bootstrap.py gpu-test` when the worker is built) checks that the
+viewport shows the shared frames and that an edit of an energy-conserving BSDF input (fuzz) changes the image.
+
+Limits: DLSS needs NVIDIA's NGX libraries in the Wine prefix (Proton ships them; plain Wine does not), otherwise the
+runtime falls back to its other upscalers. A runtime that presents in an sRGB swapchain format other than
+`R8G8B8A8_SRGB` shows darker than it is (the layer logs it); Remix Plus presents in `B8G8R8A8_UNORM`. The portable package does not include the Plus worker.
 
 ## Remix Logic
 
