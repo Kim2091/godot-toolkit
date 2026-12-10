@@ -5,6 +5,7 @@ const MAX_FRAME_BYTES := 64 * 1024 * 1024
 const MORE_FRAMES := 0x80000000
 const SHUTDOWN_TIMEOUT_MSEC := 3000
 const JsonStream = preload("res://scripts/json_stream.gd")
+const RELAY_LAYER := "VK_LAYER_OPENTOOLKIT_frame_relay"
 
 signal status_changed(message: String)
 signal failed(message: String)
@@ -49,13 +50,6 @@ func start_worker(executable: String, library: String, render_settings: Dictiona
 	effective_settings = {}
 	output_size = Vector2i(int(render_settings.get("width", 960)), int(render_settings.get("height", 540)))
 	is_starting = true
-	process = OS.execute_with_pipe(executable, [], true)
-	if process.is_empty():
-		is_starting = false
-		status_changed.emit("Could not start the renderer worker.")
-		failed.emit("Could not start the renderer worker: " + executable)
-		return
-	stopping = false
 	if gpu == null:
 		gpu = ClassDB.instantiate("RemixGpuBridge")
 		gpu.configured.connect(func(texture: Texture2D):
@@ -71,6 +65,18 @@ func start_worker(executable: String, library: String, render_settings: Dictiona
 			status_changed.emit(message)
 			failed.emit(message))
 	var endpoint: String = gpu.open_channel()
+	# A Windows worker on another system (Remix Plus's) runs under Wine.
+	var relayed := needs_wine(executable)
+	if relayed:
+		process = OS.execute_with_pipe("/usr/bin/env", wine_launch(executable, endpoint, output_size), true)
+	else:
+		process = OS.execute_with_pipe(executable, [], true)
+	if process.is_empty():
+		is_starting = false
+		status_changed.emit("Could not start the renderer worker.")
+		failed.emit("Could not start the renderer worker: " + executable + (" (under Wine)" if relayed else ""))
+		return
+	stopping = false
 	# Windows workers duplicate their frame handles into this process instead of using a channel.
 	var rd := RenderingServer.get_rendering_device()
 	var exportable := OS.get_name() == "Windows" and rd != null and rd.has_method("texture_copy_from_external")
@@ -81,12 +87,45 @@ func start_worker(executable: String, library: String, render_settings: Dictiona
 	log_reader.start(_read_log.bind(generation))
 	var start := {"op": "start", "library": library, "renderer": renderer_id, "width": output_size.x, "height": output_size.y}
 	if not render_settings.is_empty(): start["render_settings"] = render_settings.duplicate(true)
-	if not endpoint.is_empty():
+	if relayed:
+		# The frame relay layer in the worker sends the frame while the runtime starts, and says here how that went.
+		if not endpoint.is_empty(): start["frame_relay"] = endpoint + ".status"
+	elif not endpoint.is_empty():
 		start["frame_channel"] = endpoint
 	elif exportable:
 		start["frame_process"] = OS.get_process_id()
 	send(start)
 	status_changed.emit("Starting %s…" % ("OpenRemix" if renderer_id == "openremix" else "Remix"))
+
+static func needs_wine(executable: String) -> bool:
+	return OS.get_name() != "Windows" and executable.get_extension().to_lower() == "exe"
+
+# The command that runs a Windows worker under Wine, as arguments of /usr/bin/env.
+# With a frame channel it loads the frame relay Vulkan layer (the frame_relay
+# folder beside the worker) into the worker, which sends the worker's frames to
+# the channel. Wine is REMIX_WINE, or "wine". Without WINEPREFIX the worker gets
+# a Wine prefix of its own in the editor's data folder.
+static func wine_launch(executable: String, endpoint: String, size: Vector2i) -> PackedStringArray:
+	var arguments := PackedStringArray()
+	var layers := executable.get_base_dir().path_join("frame_relay")
+	if not endpoint.is_empty() and FileAccess.file_exists(layers.path_join("VkLayer_opentoolkit_frame_relay.json")):
+		var enabled := OS.get_environment("VK_INSTANCE_LAYERS")
+		var folders := OS.get_environment("VK_ADD_LAYER_PATH")
+		arguments.append("VK_INSTANCE_LAYERS=" + ("" if enabled.is_empty() else enabled + ":") + RELAY_LAYER)
+		arguments.append("VK_ADD_LAYER_PATH=" + ("" if folders.is_empty() else folders + ":") + layers)
+		arguments.append("OPENTOOLKIT_FRAME_CHANNEL=" + endpoint)
+		arguments.append("OPENTOOLKIT_FRAME_SIZE=%dx%d" % [size.x, size.y])
+	if OS.get_environment("WINEDEBUG").is_empty():
+		arguments.append("WINEDEBUG=-all")
+	if OS.get_environment("WINEPREFIX").is_empty():
+		arguments.append("WINEPREFIX=" + OS.get_user_data_dir().path_join("wine"))
+		# A new prefix would otherwise ask to install Mono and Gecko, which the worker does not use.
+		if OS.get_environment("WINEDLLOVERRIDES").is_empty():
+			arguments.append("WINEDLLOVERRIDES=mscoree=d;mshtml=d")
+	var wine := OS.get_environment("REMIX_WINE")
+	arguments.append("wine" if wine.is_empty() else wine)
+	arguments.append(executable)
+	return arguments
 
 func send(message: Dictionary) -> void:
 	if process.is_empty():

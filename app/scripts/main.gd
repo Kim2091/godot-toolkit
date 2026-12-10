@@ -1083,8 +1083,18 @@ func _launch_renderer(library: String) -> void:
 		worker = root_directory.path_join("build/remix-renderer" + suffix)
 		# Remix Plus gets its own worker, built against its API (CMake REMIX_PLUS_INCLUDE_DIR).
 		var plus := root_directory.path_join("build/remix-renderer-plus" + suffix)
+		# Remix Plus's runtime is a Windows library. On other systems its Windows
+		# worker runs under Wine and a Vulkan layer brings the frames here.
+		var windows_runtime := OS.get_name() != "Windows" and library.get_extension().to_lower() == "dll"
+		if windows_runtime:
+			plus += ".exe"
 		if render_settings.renderer == "remix" and FileAccess.file_exists(plus):
 			worker = plus
+		elif windows_runtime:
+			var missing := "This runtime is a Windows library (Remix Plus). To show it here, build its worker: python scripts/bootstrap.py remix-plus --remix-plus-source <Remix Plus checkout>. Expected " + plus
+			_log(missing)
+			_renderer_failed(missing)
+			return
 	renderer.start_worker(worker, library, render_settings.values, render_settings.renderer)
 	if is_instance_valid(render_settings_dialog): render_settings_dialog.set_capabilities({})
 	inspector.set_runtime(render_settings.renderer, {})

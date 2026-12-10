@@ -111,7 +111,19 @@ remixapi_Transform transformed(const remixapi_Transform& delta, const remixapi_T
 }
 #ifdef _WIN32
 using NativePath = std::wstring;
-NativePath native_path(const std::string& value) { return std::filesystem::u8path(value).wstring(); }
+// Under Wine the editor is a Linux program and sends Linux paths: Wine names the drive that holds them.
+NativePath native_path(const std::string& value) {
+  using DosFileName = wchar_t* (CDECL*)(const char*);
+  static const auto dos_file_name = reinterpret_cast<DosFileName>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "wine_get_dos_file_name"));
+  if (dos_file_name && !value.empty() && value[0] == '/') {
+    if (wchar_t* converted = dos_file_name(value.c_str())) {
+      NativePath result(converted);
+      HeapFree(GetProcessHeap(), 0, converted);
+      return result;
+    }
+  }
+  return std::filesystem::u8path(value).wstring();
+}
 LRESULT CALLBACK preview_window_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
   // The swapchain follows the client area, so it may exceed the desktop size.
   if (message == WM_GETMINMAXINFO) { reinterpret_cast<MINMAXINFO*>(lparam)->ptMaxTrackSize = {16384, 16384}; return 0; }
@@ -144,6 +156,16 @@ public:
     if (renderer != "remix" && renderer != "openremix") throw std::runtime_error("Unknown renderer");
     openremix_ = renderer == "openremix";
     auto path = native_path(message.at("library").get<std::string>());
+#if defined(_WIN32) && defined(REMIX_PLUS_API)
+    // In the editor's viewport nobody can answer the runtime's dialogs: its welcome
+    // guide would cover the scene until a click the viewport never passes on, and a
+    // message box behind a hidden window would stop the worker. The runtime reads
+    // both from its environment as it loads.
+    if (message.contains("frame_process") || message.contains("frame_relay")) {
+      SetEnvironmentVariableW(L"RTX_AUTOMATION_DISABLE_BLOCKING_DIALOG_BOXES", L"1");
+      SetEnvironmentVariableW(L"RTX_HIDE_SPLASH_MESSAGE", L"1");
+    }
+#endif
     checked(remixapi_lib_loadRemixDllAndInitialize(path.c_str(), &api_, &library_), "Load runtime");
     remixapi_StartupInfo info{};
     info.sType = REMIXAPI_STRUCT_TYPE_STARTUP_INFO;
@@ -156,13 +178,15 @@ public:
 #ifdef _WIN32
     // An exported frame replaces the preview window, which stays hidden but keeps its swapchain.
     const bool export_frame = message.contains("frame_process");
+    // Under Wine the Linux editor's Vulkan layer copies each presented frame instead (frame_relay_layer.cpp).
+    const bool relay_frame = !export_frame && message.contains("frame_relay");
     const wchar_t* class_name = L"GodotRemixRenderer";
     WNDCLASSW window_class{}; window_class.lpfnWndProc = preview_window_procedure;
     window_class.hInstance = GetModuleHandleW(nullptr); window_class.lpszClassName = class_name;
     RegisterClassW(&window_class);
     RECT bounds{0, 0, LONG(width_), LONG(height_)};
     AdjustWindowRect(&bounds, WS_OVERLAPPEDWINDOW, FALSE);
-    window_ = CreateWindowExW(0, class_name, L"Remix render preview", WS_OVERLAPPEDWINDOW | (export_frame ? 0 : WS_VISIBLE),
+    window_ = CreateWindowExW(0, class_name, L"Remix render preview", WS_OVERLAPPEDWINDOW | (export_frame || relay_frame ? 0 : WS_VISIBLE),
       CW_USEDEFAULT, CW_USEDEFAULT, bounds.right - bounds.left, bounds.bottom - bounds.top, nullptr, nullptr, window_class.hInstance, nullptr);
     if (!window_) throw std::runtime_error("Could not create renderer window");
     info.hwnd = reinterpret_cast<remixapi_HWND>(window_);
@@ -266,6 +290,16 @@ public:
         if (openremix_) throw;
         export_error = error.what(); ShowWindow(window_, SW_SHOWNORMAL);
       }
+    } else if (relay_frame) {
+      // The layer shared the frame while Startup created the Vulkan device, and wrote how that went.
+      std::string status;
+      std::getline(std::ifstream(native_path(message.at("frame_relay").get<std::string>())), status);
+      while (!status.empty() && (status.back() == '\r' || status.back() == ' ')) status.pop_back();
+      if (status == "ok") shared_ = true;
+      else {
+        export_error = status.empty() ? "The frame relay Vulkan layer did not load in the renderer worker" : "The frame relay could not share frames: " + status;
+        ShowWindow(window_, SW_SHOWNORMAL);
+      }
     }
 #endif
     if (!openremix_) {
@@ -299,7 +333,7 @@ public:
     Json result{{"status", "ready"}, {"presentation", shared_ ? "shared_vulkan" : "native_window"}, {"width", width_}, {"height", height_},
       {"capabilities", {{"dlss", dlss_}, {"ray_reconstruction", ray_reconstruction_}, { "nis", nis_}, {"fsr31", fsr_}, {"pathtrace", pathtrace_}, {"pathtrace_unavailable", pathtrace_reason_}, {"reconstruction_unavailable", reconstruction_reason_}, {"nrd", nrd_}, {"taa", taa_}, {"renderer", renderer}}}};
 #ifdef _WIN32
-    if (shared_) result["frame"] = exported;
+    if (shared_ && !exported.is_null()) result["frame"] = exported;
     if (!export_error.is_null()) result["frame_error"] = export_error;
 #endif
 #ifdef REMIX_PLUS_API

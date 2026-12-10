@@ -99,7 +99,11 @@ private:
 #ifndef _WIN32
     if (socket_ >= 0) ::close(socket_);
     socket_ = -1;
-    if (!endpoint_.empty()) unlink(endpoint_.c_str());
+    if (!endpoint_.empty()) {
+      unlink(endpoint_.c_str());
+      // What the frame relay layer of a worker under Wine leaves beside the socket.
+      unlink((endpoint_ + ".status").c_str()); unlink((endpoint_ + ".status.part").c_str());
+    }
     if (!directory_.empty()) rmdir(directory_.c_str());
 #endif
     endpoint_.clear(); directory_.clear();
