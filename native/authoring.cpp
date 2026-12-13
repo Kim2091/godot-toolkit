@@ -159,6 +159,19 @@ Json fields_for(const UsdPrim& selected) {
       add("inputs:shaping:cone:softness", "Cone softness", "Cone", "float", 0.f, 0, 1);
       add("inputs:shaping:focus", "Focus", "Cone", "float", 0.f, 0, 100);
     }
+    // How strongly a light shows in fog and haze: RTX Remix's volumetric radiance
+    // scale (rtx_lights_data.h, LIST_LIGHT_CONSTANTS), in the stock runtime since
+    // its 03/2025 update and in Remix Plus. The runtime clamps it to 0..65504 and
+    // reads it on these five types; it does not read dome lights. "switch" adds a
+    // checkbox above the number: off is 0.
+    if (type == "SphereLight" || type == "RectLight" || type == "DiskLight" || type == "CylinderLight" || type == "DistantLight") {
+      constexpr const char* runtimes = " Surfaces are lit the same either way. Remix and Remix Plus. OpenRemix shows it in the viewport's fog, but does not read it from a mod yet.";
+      const std::string note = std::string(runtimes) + (type == "DistantLight" ? " Remix Plus's sky haze has its own sun, which this does not change." : "");
+      auto& haze = add("inputs:volumetric_radiance_scale", "Fog and haze strength", "Light", "float", 1.f, 0, 65504);
+      haze["tooltip"] = std::string("How strongly this light shows in fog and haze: 1 is normal, 2 twice as strong, 0 not at all.") + note;
+      haze["switch"] = {{"label", "Show in fog and haze"},
+        {"tooltip", std::string("Off: this light leaves no glow or shafts in fog and haze. On again: its last strength comes back.") + note}};
+    }
     // UsdLuxShapingAPI's IES profile, and OpenRemix's light cookie (inputs
     // outside UsdLux; usd/capture_writer.cpp), which other runtimes ignore.
     if (type == "SphereLight" || type == "RectLight" || type == "DiskLight" || type == "CylinderLight") {

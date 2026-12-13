@@ -50,6 +50,12 @@ Checked against Remix Plus (RemixProjGroup/dxvk-remix) `dev` at `1ee4a2c`, Remix
   on it.
 - A material's Remix Flags (Ignore Material, Preload Textures), in game only.
 
+### Lights in fog and haze
+
+- Every light but dome lights has "Show in fog and haze" and "Fog and haze strength" (1 by default), to leave a light
+  out of fog or change how strongly it shows there, without changing how it lights surfaces. Written as
+  `inputs:volumetric_radiance_scale` only when changed, for RTX Remix and Remix Plus, and sent to the viewport.
+
 ### Remix Plus viewport
 
 - The worker asks the runtime which material structs it reads (`remixapi_QueryStructSupport`, else the named version

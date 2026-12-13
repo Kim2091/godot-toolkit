@@ -140,6 +140,17 @@ runtime falls back to its other upscalers. A runtime that presents in an sRGB sw
 `R8G8B8A8_SRGB` shows darker than it is (the layer logs it); Remix Plus presents in `R8G8B8A8_UNORM`, which is
 copied as it is. The portable package does not include the Plus worker.
 
+## Lights in fog and haze
+
+A light's "Show in fog and haze" checkbox leaves it out of fog and haze while it still lights surfaces, and "Fog and
+haze strength" sets how strongly it shows there (1 is normal). Both are one attribute, `inputs:volumetric_radiance_scale`
+(`float`, 0 to 65504, default 1): unchecked is 0, and checking it again brings back the last strength, or 1 when the
+project was reopened since. It is written only once changed, and works on lights you add and on captured lights a mod
+overrides. The stock RTX Remix runtime (since its 03/2025 update) and Remix Plus read it on sphere, rect, disk, cylinder
+and distant lights, not on dome lights. Remix Plus's sky haze (NUMOS) uses it for every one of those but distant lights,
+as it has its own sun. The viewport sends it to each runtime. OpenRemix applies it there, but does not read it from a
+mod yet.
+
 ## Remix Logic
 
 Remix Logic graphs (OmniGraph prims under a mesh or light replacement) are edited in the Logic tab beside the

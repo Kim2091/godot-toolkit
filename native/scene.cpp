@@ -636,7 +636,7 @@ Json light_json(const UsdPrim& prim, const GfMatrix4d& world, Json& warnings) {
   const auto cookie_up = attribute(prim, "inputs:remix:cookie:up", GfVec3f(0, 0, 1));
   if (attribute(prim, "inputs:enableColorTemperature", false))
     color = GfCompMult(color, UsdLuxBlackbodyTemperatureAsRgb(attribute(prim, "inputs:colorTemperature", 6500.f)));
-  return {{"id", path}, {"source_path", source_path(prim)}, {"type", prim.GetTypeName().GetString()},
+  Json light{{"id", path}, {"source_path", source_path(prim)}, {"type", prim.GetTypeName().GetString()},
     {"transform", matrix_json(world)}, {"color", {color[0], color[1], color[2]}},
     {"intensity", attribute(prim, "inputs:intensity", 1.f) * std::pow(2.f, attribute(prim, "inputs:exposure", 0.f))},
     {"radius", attribute(prim, "inputs:radius", 0.5f)}, {"width", attribute(prim, "inputs:width", 1.f)},
@@ -651,6 +651,9 @@ Json light_json(const UsdPrim& prim, const GfMatrix4d& world, Json& warnings) {
     {"cookie", texture(prim, "inputs:remix:cookie:texture", warnings)},
     {"cookie_up", {cookie_up[0], cookie_up[1], cookie_up[2]}},
     {"cookie_fov", attribute(prim, "inputs:remix:cookie:fov", 0.f)}};
+  // The light's strength in fog and haze, only where it is not the default of 1.
+  if (const auto haze = attribute(prim, "inputs:volumetric_radiance_scale", 1.f); haze != 1.f) light["volumetric_radiance_scale"] = haze;
+  return light;
 }
 
 }

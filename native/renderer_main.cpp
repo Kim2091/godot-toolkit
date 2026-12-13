@@ -1093,6 +1093,7 @@ private:
     float angle = data.value("angle", 0.53f) * float(3.141592653589793 / 180.0);
     float cone = data.value("cone_angle", 180.f) * float(3.141592653589793 / 180.0);
     float softness = data.value("cone_softness", 0.f), focus = data.value("focus", 0.f);
+    float volumetric = data.value("volumetric_radiance_scale", 1.f);
     remixapi_LightInfoDomeEXT dome{}; dome.sType = REMIXAPI_STRUCT_TYPE_LIGHT_INFO_DOME_EXT;
     auto texture = native_path(data.value("texture", std::string()));
     if (type == "DomeLight") {
@@ -1105,6 +1106,7 @@ private:
       usd.pRadius = &radius; usd.pWidth = &width; usd.pHeight = &height; usd.pLength = &length;
       usd.pAngleRadians = &angle; usd.pConeAngleRadians = &cone; info.pNext = &usd;
       usd.pConeSoftness = &softness; usd.pFocus = &focus;
+      usd.pVolumetricRadianceScale = &volumetric;
     }
     // OpenRemix: an IES profile (UsdLuxShapingAPI's file) and a light cookie,
     // chained in front of the light's own description as OpenRemix's
