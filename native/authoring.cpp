@@ -29,6 +29,13 @@ UsdPrim shader_for(const UsdPrim& prim) {
   }
   return {};
 }
+// Remix Plus's hex tiling (its documentation/HexTiling.md), Remix API 1.13.
+constexpr const char* hex_tiling = "remix_category:hex_tiling";
+constexpr const char* hex_tiling_tooltip =
+  "Hides the repeating grid of a tiled texture: it shows as random patches, each from another place in the texture, that fade into"
+  " each other. For ground, rock, dirt and plaster. Not for bricks, planks, tiles or text, whose lines would break. Does nothing on"
+  " cutouts, see-through surfaces, decals, water, baked terrain and textures that do not repeat."
+  " Needs Remix Plus with API 1.13 or newer; other runtimes ignore it.";
 Json read_value(const UsdAttribute& attr, const Json& fallback) {
   VtValue value;
   if (!attr || !attr.Get(&value)) return fallback;
@@ -100,7 +107,7 @@ Json fields_for(const UsdPrim& selected) {
     add("doubleSided", "Double-sided", "Object", "bool", false, 0, 1, "bool");
     // Every category RTX Remix reads from a mod's mesh (its remix_category_names.h),
     // in its order. The viewport composes them with the capture's (capture_categories.cpp)
-    // for every renderer; OpenRemix acts on the ones marked.
+    // for every renderer; OpenRemix acts on the ones marked. Remix Plus's own follows them.
     struct Category { const char* name; const char* label; const char* tooltip; bool openremix; };
     static constexpr Category categories[] = {
       {"world_ui", "World UI", "A UI element placed in the scene, moving in 3D space rather than on the screen.", false},
@@ -135,6 +142,7 @@ Json fields_for(const UsdPrim& selected) {
       field["tooltip"] = std::string(category.tooltip) + (category.openremix ? " Remix, Remix Plus and OpenRemix." : " Remix and Remix Plus; OpenRemix ignores it.");
       if (!category.openremix) field["runtimes"] = Json::array({"remix", "remix_plus"});
     }
+    remix_plus(add(hex_tiling, "Hide texture repetition", "Remix Categories", "bool", false, 0, 1, "bool"))["tooltip"] = hex_tiling_tooltip;
   }
   if (UsdLuxLightAPI(selected)) {
     // Captured lights keep their brightness in their colour (Remix captures author
@@ -354,6 +362,19 @@ Json fields_for(const UsdPrim& selected) {
     auto& preload = toggle("inputs:preload_textures", "Preload Textures", "Remix Flags");
     preload["tooltip"] = "Load this material's textures at full quality at once, without streaming. Costs video memory: keep it for brief materials that matter, such as portals. Remix and Remix Plus, in game only; OpenRemix ignores it.";
     in_game_only(preload);
+  };
+  // Hex tiling from the material, to tag a texture rather than each mesh. The runtime
+  // reads categories from a mod's meshes, so the field stands for every mesh that uses
+  // the material ("on_meshes"): on when all of them have it, and an edit sets them all.
+  auto hide_repetition = [&] {
+    const auto meshes = material_meshes(shader.GetParent());
+    if (meshes.empty()) return;
+    auto& field = remix_plus(toggle(hex_tiling, "Hide Texture Repetition", "Filtering"));
+    field["on_meshes"] = true;
+    field["value"] = std::all_of(meshes.begin(), meshes.end(), [](const UsdPrim& mesh) {
+      return read_value(mesh.GetAttribute(TfToken(hex_tiling)), false) == Json(true); });
+    field["tooltip"] = std::string(hex_tiling_tooltip) + " Set here, it goes on every mesh of this project and its capture that uses the"
+      " material (" + std::to_string(meshes.size()) + "). A mesh with several materials gets it as a whole.";
   };
   // OpenRemix's material extensions as openremix:* attributes (its
   // docs/features/usd-material-extensions.md); other runtimes ignore them.
@@ -691,6 +712,7 @@ Json fields_for(const UsdPrim& selected) {
     ["disabled_by"] = "inputs:use_legacy_alpha_state";
   filtering();
   remix_flags();
+  hide_repetition();
   texture("inputs:height_texture", "Height Map", "Displacement")
     ["tooltip"] = "0 is the lowest point and 1 the highest. A value of inwards / (inwards + outwards) keeps the triangle's original height.";
   add("inputs:displace_in", "Inwards Displacement", "Displacement", "float", 0.05f, 0, 0.2)
@@ -755,6 +777,36 @@ Json fields_for(const UsdPrim& selected) {
 }
 }
 
+// The meshes an edit reaches that are drawn with a material. Captured instances share
+// the meshes under /RootNode/meshes; a material inside an instance (an added asset's)
+// is looked up in that instance, as authored_path maps both to the same asset.
+std::vector<UsdPrim> material_meshes(const UsdPrim& material) {
+  std::vector<UsdPrim> result;
+  const SdfPath scene("/RootNode"), instances("/RootNode/instances"), looks("/RootNode/Looks");
+  auto root = scene;
+  if (material.GetPath().HasPrefix(instances)) {
+    root = material.GetPath();
+    while (root.GetPathElementCount() > instances.GetPathElementCount() + 1) root = root.GetParentPath();
+  }
+  const auto start = material.GetStage()->GetPrimAtPath(root);
+  if (!start) return result;
+  const UsdPrimRange range(start);
+  for (auto it = range.begin(); it != range.end(); ++it) {
+    if (root == scene && (it->GetPath() == instances || it->GetPath() == looks)) { it.PruneChildren(); continue; }
+    const auto mesh = UsdGeomMesh(*it);
+    if (!mesh) continue;
+    auto uses = [&](const UsdPrim& prim) {
+      const auto bound = UsdShadeMaterialBindingAPI(prim).ComputeBoundMaterial();
+      return bound && bound.GetPath() == material.GetPath();
+    };
+    bool used = uses(*it);
+    if (!used) for (const auto& subset : UsdGeomSubset::GetGeomSubsets(mesh, UsdGeomTokens->face, TfToken("materialBind")))
+      if (uses(subset.GetPrim())) { used = true; break; }
+    if (used) result.push_back(*it);
+  }
+  return result;
+}
+
 Json describe_authoring(const UsdPrim& prim, const SdfLayerHandle& edit_layer) {
   auto shader = shader_for(prim);
   std::string kind = shader ? "material" : UsdLuxLightAPI(prim) ? "light" : UsdGeomMesh(prim) ? "mesh" : "object";
@@ -793,6 +845,15 @@ void Document::set_authoring_property(const Json& request, bool reset) {
   auto found = std::find_if(fields.begin(), fields.end(), [&](const Json& f) { return f["property"] == name; });
   if (found == fields.end()) throw std::runtime_error("This property is not an authoring control for the selection");
   const auto& field = *found;
+  if (field.value("on_meshes", false)) {
+    // A material's field that the runtime reads from its meshes.
+    for (const auto& mesh : material_meshes(shader_for(prim).GetParent())) {
+      Json each{{"path", mesh.GetPath().GetString()}, {"property", name}};
+      if (!reset) each["value"] = request.at("value");
+      set_authoring_property(each, reset);
+    }
+    return;
+  }
   prim = stage_->GetPrimAtPath(SdfPath(field["path"].get<std::string>()));
   if (reset) {
     auto attr = prim.GetAttribute(TfToken(name));

@@ -479,6 +479,19 @@ Json Document::inspect(const std::string& path) const {
   };
   const auto edit_rank = rank(edit_layer_);
   for (auto& field : result["authoring"]["fields"]) {
+    if (field.value("on_meshes", false)) {
+      const TfToken name(field["property"].get<std::string>());
+      auto material = stage_->GetPrimAtPath(SdfPath(field["path"].get<std::string>())).GetParent();
+      bool overridden = false;
+      for (const auto& mesh : material_meshes(material)) {
+        try {
+          const auto spec = edit_layer_->GetAttributeAtPath(SdfPath(authored_path(mesh.GetPath().GetString())).AppendProperty(name));
+          if ((overridden = spec && spec->HasDefaultValue())) break;
+        } catch (const std::runtime_error&) {}
+      }
+      field["overridden"] = overridden;
+      continue;
+    }
     try {
       auto owner = SdfPath(authored_path(field["path"].get<std::string>()));
       const TfToken name(field["property"].get<std::string>());

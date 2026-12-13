@@ -5,6 +5,7 @@
 #include <pxr/base/tf/errorMark.h>
 #include <pxr/usd/usdGeom/subset.h>
 #include <pxr/usd/usdGeom/metrics.h>
+#include <pxr/usd/sdf/copyUtils.h>
 #include <pxr/usd/usd/editContext.h>
 #include <pxr/usd/usdShade/material.h>
 #include <pxr/usd/usdShade/materialBindingAPI.h>
@@ -58,7 +59,7 @@ int main() {
           check(f["property"].get<std::string>().rfind("remix_category:", 0) == 0 && f["type"] == "bool" && f.contains("tooltip"),
                 "Remix categories are tooltipped booleans");
         }
-      check(categories == 25, "All 25 of RTX Remix's mesh categories are offered, not " + std::to_string(categories));
+      check(categories == 26, "All 25 of RTX Remix's mesh categories and Remix Plus's hex tiling are offered, not " + std::to_string(categories));
       check(field(doc, mesh, "remix_category:hair_cards")["runtimes"] == Json::array({"remix", "remix_plus"}) &&
               !field(doc, mesh, "remix_category:sky").contains("runtimes"),
             "Categories OpenRemix ignores are dimmed under it; the others are not");
@@ -68,6 +69,60 @@ int main() {
       check(doc.scene()["meshes"][0]["surfaces"][0]["category_flags"] != before, "A category edit reaches the viewport's instance flags");
       doc.undo();
       check(doc.scene()["meshes"][0]["surfaces"][0]["category_flags"] == before, "A category edit is undoable");
+    }
+    // Hex tiling goes on the meshes, the only place the runtime reads it from a mod.
+    // Set on a material, it reaches every mesh that uses the material, as one edit.
+    {
+      const std::string hex = "remix_category:hex_tiling";
+      const std::string captured = "/RootNode/meshes/mesh_0123456789ABCDEF/mesh";
+      auto tiled = [&](size_t index) { return (doc.scene()["meshes"][index]["surfaces"][0]["category_flags"].get<uint32_t>() & (1u << 30)) != 0; };
+      check(field(doc, mesh, hex)["runtimes"] == Json::array({"remix_plus"}), "Hex tiling is dimmed outside Remix Plus");
+      check(field(doc, material, hex)["value"] == false && field(doc, material, hex)["overridden"] == false && !tiled(0), "Nothing is tagged at first");
+      set(material, hex, true);
+      for (const auto& path : {material, shader, mesh, captured})
+        check(field(doc, path, hex)["value"] == true && field(doc, path, hex)["overridden"] == true, "Tagging a material tags its mesh: " + path);
+      check(tiled(0) && tiled(1), "Hex tiling reaches every instance the viewport submits");
+      doc.undo(); check(field(doc, mesh, hex)["value"] == false && !tiled(0), "Tagging a material is one undo step");
+      doc.redo(); check(tiled(1), "Tagging a material can be redone");
+      doc.dispatch({{"op", "reset_authoring_property"}, {"path", material}, {"property", hex}});
+      check(field(doc, mesh, hex)["overridden"] == false && !tiled(0), "Resetting the material's tag clears it from its meshes");
+      set(mesh, hex, true);
+      check(field(doc, material, hex)["value"] == true, "A material shows a tag set on its only mesh");
+      doc.undo(); doc.undo(); doc.undo();
+    }
+    // A material shared by two meshes, one of them through a subset, beside a mesh with another material.
+    {
+      const std::string hex = "remix_category:hex_tiling", meshes = "/RootNode/meshes/mesh_0123456789ABCDEF/";
+      const auto shared_root = root / "shared";
+      fs::create_directories(shared_root);
+      const auto shared_capture = shared_root / "capture.usda";
+      fs::copy_file(capture, shared_capture);
+      {
+        auto stage = UsdStage::Open(shared_capture.string());
+        const auto source = stage->GetPrimAtPath(SdfPath(meshes + "mesh"));
+        const auto layer = stage->GetRootLayer();
+        for (const char* name : {"subset", "other"}) SdfCopySpec(layer, source.GetPath(), layer, SdfPath(meshes + name));
+        const auto other = UsdShadeMaterial::Define(stage, SdfPath("/RootNode/Looks/mat_00000000000000AA"));
+        for (const char* name : {"subset", "other"}) UsdShadeMaterialBindingAPI(stage->GetPrimAtPath(SdfPath(meshes + name))).Bind(other);
+        auto subset = UsdGeomSubset::CreateGeomSubset(UsdGeomMesh(stage->GetPrimAtPath(SdfPath(meshes + "subset"))), TfToken("part"),
+          UsdGeomTokens->face, VtIntArray{0}, TfToken("materialBind"));
+        UsdShadeMaterialBindingAPI::Apply(subset.GetPrim()).Bind(UsdShadeMaterial(stage->GetPrimAtPath(SdfPath(material))));
+        layer->Save();
+      }
+      editor::Document two;
+      two.create(shared_capture, shared_root / "project/work.usda");
+      auto edit = [&](const std::string& path, bool value) {
+        two.dispatch({{"op", "set_authoring_property"}, {"path", path}, {"property", hex}, {"value", value}});
+      };
+      edit(meshes + "mesh", true);
+      check(field(two, material, hex)["value"] == false && field(two, material, hex)["overridden"] == true,
+            "A material is tagged only when every mesh that uses it is");
+      edit(material, true);
+      check(field(two, meshes + "mesh", hex)["value"] == true && field(two, meshes + "subset", hex)["value"] == true && field(two, material, hex)["value"] == true,
+            "A material's tag reaches meshes that use it through a subset");
+      check(field(two, meshes + "other", hex)["value"] == false, "Meshes with another material stay untagged");
+      edit(material, false);
+      check(field(two, meshes + "mesh", hex)["value"] == false && field(two, meshes + "subset", hex)["value"] == false, "Untagging a material untags its meshes");
     }
     set(shader, "inputs:metallic_constant", 0.8);
     check(std::abs(doc.scene()["materials"][0]["metallic"].get<float>() - 0.8f) < 0.001, "Omitted shader inputs must be authorable");

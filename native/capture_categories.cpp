@@ -44,6 +44,9 @@ constexpr Category categories[] = {
   {"particle_emitter", "rtx.particleEmitterTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_PARTICLE_EMITTER},
   {"smooth_normals", "rtx.smoothNormalsTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_SMOOTH_NORMALS},
   {"hair_cards", "rtx.hairCardTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_HAIR_CARDS},
+  // Remix Plus's (API 1.13). The headers of older builds do not name the bit, and a
+  // runtime that does not know it ignores it.
+  {"hex_tiling", "rtx.hexTilingTextures", 1u << 30},
   {"view_model", "", REMIXAPI_INSTANCE_CATEGORY_BIT_VIEW_MODEL},
   {"legacy_emissive", "rtx.legacyEmissiveTextures", REMIXAPI_INSTANCE_CATEGORY_BIT_LEGACY_EMISSIVE, true},
   {"first_person_player_shadow", "", REMIXAPI_INSTANCE_CATEGORY_BIT_FIRST_PERSON_PLAYER_SHADOW},

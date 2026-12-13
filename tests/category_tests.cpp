@@ -55,6 +55,12 @@ void synthetic(const fs::path& root) {
     "rtx.graphicsPreset = 1\nrtx.sceneScale = 999\n"
     "[other.exe]\nrtx.terrainTextures =\n[game.exe]\nrtx.ignoreAlphaOnTextures = 0xFEDCBA9876543210\n");
   const auto before = read(path), config_before = read(game / "rtx.conf");
+  {
+    // Remix Plus's hex tiling list tags the texture like the stock lists do.
+    const auto tiled = capture(root / "tiled", "rtx.hexTilingTextures = 0xFEDCBA9876543210\n");
+    editor::Document hex; hex.create(tiled, root / "tiled-project/work.usda");
+    check(flags(hex.scene()) & (1u << 30), "The game's hex tiling list must reach the viewport");
+  }
   editor::Document doc; doc.create(path, root / "project/work.usda");
   const auto mod_before = read(root / "project/mod.usda");
   auto scene = doc.scene();

@@ -108,6 +108,7 @@ private:
 
 Json compose_scene(const pxr::UsdStageRefPtr& stage, uint64_t revision);
 Json compose_lights(const pxr::UsdStageRefPtr& stage, uint64_t revision);
+std::vector<pxr::UsdPrim> material_meshes(const pxr::UsdPrim& material);
 Json describe_authoring(const pxr::UsdPrim& prim, const pxr::SdfLayerHandle& edit_layer);
 Json compose_material(const pxr::UsdPrim& prim);
 Json preview_asset(const fs::path& path);

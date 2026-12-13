@@ -50,6 +50,14 @@ Checked against Remix Plus (RemixProjGroup/dxvk-remix) `dev` at `1ee4a2c`, Remix
   on it.
 - A material's Remix Flags (Ignore Material, Preload Textures), in game only.
 
+### Hide texture repetition (hex tiling)
+
+- "Hide Texture Repetition" on a material (under Filtering) or a mesh (under Remix Categories): Remix Plus then shows
+  the tiled texture as random patches that fade into each other, which hides the repeating grid. Written as
+  `remix_category:hex_tiling` on the meshes, where the runtime reads it. On a material it goes on every mesh of the
+  project and its capture that uses the material, as one undo step. Needs Remix Plus with API 1.13.
+- The viewport also takes the game's own list, `rtx.hexTilingTextures`.
+
 ### Lights in fog and haze
 
 - Every light but dome lights has "Show in fog and haze" and "Fog and haze strength" (1 by default), to leave a light
