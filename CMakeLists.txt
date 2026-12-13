@@ -119,6 +119,17 @@ if(REMIX_PLUS_INCLUDE_DIR)
     target_compile_definitions(remix-renderer-plus PRIVATE REMIX_PLUS_HEADER_OPEN_PBR=1)
   endif()
 endif()
+# The Linux editor runs the Windows Plus worker under Wine, where only the host
+# side of the process can hand a Vulkan image to the editor. This Vulkan layer,
+# loaded into that worker, shares its frames (README, Remix Plus on Linux).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(Vulkan REQUIRED)
+  add_library(opentoolkit_frame_relay MODULE native/frame_relay_layer.cpp)
+  target_include_directories(opentoolkit_frame_relay PRIVATE native ${Vulkan_INCLUDE_DIRS})
+  set_target_properties(opentoolkit_frame_relay PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/frame_relay" CXX_VISIBILITY_PRESET hidden)
+  configure_file(native/frame_relay_layer.json "${CMAKE_BINARY_DIR}/frame_relay/VkLayer_opentoolkit_frame_relay.json" COPYONLY)
+endif()
 if(REMIX_EDITOR_GODOT)
   set(GODOTCPP_DISABLE_EXCEPTIONS OFF CACHE BOOL "USD document errors are caught at the extension boundary" FORCE)
   set(GODOTCPP_BUILD_PROFILE "${CMAKE_SOURCE_DIR}/native/godot_build_profile.json" CACHE FILEPATH "Godot binding subset")

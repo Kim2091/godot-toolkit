@@ -269,6 +269,73 @@ int main() {
     check(field(doc, light, "inputs:remix:cookie:texture").is_null() && !field(doc, light, "inputs:shaping:ies:file").is_null(),
           "Cookies are for sphere lights; IES profiles for area lights too");
     doc.dispatch({{"op", "set_light_type"}, {"path", light}, {"type", "SphereLight"}});
+    // A light's strength in fog and haze, on every light type the runtime reads it on.
+    {
+      const std::string haze = "inputs:volumetric_radiance_scale";
+      auto layer_has_it = [&](editor::Document& d) { return editor::layer_text(d.stage()->GetEditTarget().GetLayer()).find("volumetric_radiance_scale") != std::string::npos; };
+      auto snapshot = [](editor::Document& d, const std::string& path) -> Json {
+        const auto scene = d.scene();
+        for (const auto& entry : scene["lights"]) if (entry["id"] == path) return entry;
+        return nullptr;
+      };
+      for (const std::string type : {"SphereLight", "SpotLight", "RectLight", "DiskLight", "CylinderLight", "DistantLight"}) {
+        const auto path = doc.dispatch({{"op", "add_light"}, {"type", type}})["selection"].get<std::string>();
+        const auto fresh = field(doc, path, haze);
+        check(fresh["value"] == 1 && fresh["default"] == 1 && fresh["overridden"] == false && fresh["switch"]["label"] == "Show in fog and haze",
+              type + " offers its fog and haze strength, 1 by default");
+        check(!layer_has_it(doc) && !snapshot(doc, path).contains("volumetric_radiance_scale"), "An untouched strength is not written: " + type);
+        set(path, haze, 0);
+        SdfValueTypeName written = doc.stage()->GetPrimAtPath(SdfPath(path)).GetAttribute(TfToken(haze)).GetTypeName();
+        check(written == SdfValueTypeNames->Float, "The runtime reads the strength as a float: " + type);
+        check(field(doc, path, haze)["value"] == 0 && snapshot(doc, path)["volumetric_radiance_scale"] == 0, "Zero reaches the document and the viewport: " + type);
+        set(path, haze, 2.5);
+        check(snapshot(doc, path)["volumetric_radiance_scale"] == 2.5, "Strengths above one are kept: " + type);
+        doc.undo(); check(field(doc, path, haze)["value"] == 0, "Fog and haze strength undo: " + type);
+        doc.redo(); check(field(doc, path, haze)["value"] == 2.5, "Fog and haze strength redo: " + type);
+        doc.dispatch({{"op", "reset_authoring_property"}, {"path", path}, {"property", haze}});
+        check(field(doc, path, haze)["value"] == 1 && field(doc, path, haze)["overridden"] == false && !snapshot(doc, path).contains("volumetric_radiance_scale"),
+              "Reset brings the strength back to 1: " + type);
+        doc.undo(); check(field(doc, path, haze)["value"] == 2.5, "The strength's reset is undoable: " + type);
+        for (const Json& invalid : {Json(-0.5), Json(70000), Json("1"), Json(true)}) {
+          rejected = false;
+          try { set(path, haze, invalid); } catch (const std::exception&) { rejected = true; }
+          check(rejected, "A strength outside the runtime's range is refused: " + invalid.dump());
+        }
+        for (int i = 0; i < 3; ++i) doc.undo(); // 2.5, 0 and the light
+        check(!layer_has_it(doc), "Undo leaves no trace of the strength: " + type);
+      }
+      const auto dome = doc.dispatch({{"op", "add_light"}, {"type", "DomeLight"}})["selection"].get<std::string>();
+      check(field(doc, dome, haze).is_null(), "The runtime does not read dome lights");
+      doc.undo();
+      // Captured lights, overridden in the mod: one that never had a strength, one with its own.
+      const auto lit = root / "lit/capture.usda";
+      fs::create_directories(lit.parent_path());
+      std::ofstream(lit) << "#usda 1.0\n(\n    customLayerData = {\n        string lightspeed_layer_type = \"capture\"\n    }\n    defaultPrim = \"RootNode\"\n"
+        "    metersPerUnit = 0.01\n    upAxis = \"Z\"\n)\ndef Xform \"RootNode\"\n{\n    def \"lights\"\n    {\n"
+        "        def SphereLight \"light_0123456789ABCDEF\"\n        {\n            float inputs:intensity = 5\n        }\n"
+        "        def DistantLight \"light_FEDCBA9876543210\"\n        {\n            float inputs:volumetric_radiance_scale = 0.5\n        }\n    }\n}\n";
+      const auto lit_text = text(lit);
+      const std::string plain = "/RootNode/lights/light_0123456789ABCDEF", scaled = "/RootNode/lights/light_FEDCBA9876543210";
+      editor::Document captured;
+      captured.create(lit, root / "lit/project.usda");
+      auto set_haze = [&](const std::string& path, Json value) {
+        captured.dispatch({{"op", "set_authoring_property"}, {"path", path}, {"property", haze}, {"value", value}});
+      };
+      check(field(captured, scaled, haze)["value"] == 0.5 && field(captured, scaled, haze)["overridden"] == false, "A captured strength shows, and is not an override");
+      check(!layer_has_it(captured), "Looking at a captured light writes nothing");
+      set_haze(plain, 0); set_haze(scaled, 0);
+      check(field(captured, plain, haze)["overridden"] && snapshot(captured, plain)["volumetric_radiance_scale"] == 0, "A captured light is left out of fog");
+      captured.save();
+      const auto mod = text(root / "lit/mod.usda");
+      check(mod.find("over \"light_0123456789ABCDEF\"") != std::string::npos && mod.find("float inputs:volumetric_radiance_scale = 0") != std::string::npos,
+            "A captured light's strength is an override in the mod");
+      check(text(lit) == lit_text, "Overriding a captured light must not modify the capture");
+      editor::Document reopened;
+      reopened.open(root / "lit/project.usda");
+      check(field(reopened, plain, haze)["value"] == 0 && field(reopened, scaled, haze)["value"] == 0, "Strengths survive save and reopen");
+      reopened.dispatch({{"op", "reset_authoring_property"}, {"path", scaled}, {"property", haze}});
+      check(field(reopened, scaled, haze)["value"] == 0.5, "Reset brings back the captured strength");
+    }
     auto second = UsdShadeMaterial::Define(doc.stage(), SdfPath("/RootNode/Looks/Second"));
     auto subset = UsdGeomSubset::Define(doc.stage(), SdfPath("/RootNode/meshes/mesh_0123456789ABCDEF/mesh/Subset"));
     subset.CreateElementTypeAttr().Set(UsdGeomTokens->face);

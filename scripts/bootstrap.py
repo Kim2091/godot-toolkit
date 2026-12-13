@@ -226,6 +226,36 @@ def remix_plus(source):
     register_runtime("remix", library)
 
 
+def wine():
+    return os.environ.get("REMIX_WINE", "wine")
+
+
+def remix_plus_worker(source):
+    """Remix Plus's worker is a Windows program (its API headers include windows.h).
+
+    Off Windows, cross-build it and its tests with clang-cl and the xwin Windows SDK,
+    through the wrapper the runtime's own Linux builds use (DXVK_XWIN_ROOT names the
+    SDK). The editor runs the worker under Wine (README, Remix Plus on Linux)."""
+    compiler = source / "scripts-common/xwin/clang-cl"
+    include = source / "public/include"
+    if not compiler.is_file():
+        raise RuntimeError(f"Expected Remix Plus's clang-cl wrapper: {compiler}")
+    header = (include / "remix/remix_c.h").read_text(errors="replace")
+    defines = ["/DREMIX_PLUS_API=1", "/DNOMINMAX"]
+    # As CMake does for a Windows build: check the worker's struct layouts against headers that declare them.
+    if all(f"}} remixapi_MaterialInfo{name}EXT;" in header for name in ["TextureTransform", "OpaqueClearCoat", "SpriteSheet"]):
+        defines.append("/DREMIX_PLUS_HEADER_MATERIAL_EXTS=1")
+    if "} remixapi_MaterialInfoOpaqueSkyLitParticleEXT;" in header: defines.append("/DREMIX_PLUS_HEADER_SKY_LIT_PARTICLE=1")
+    if "} remixapi_MaterialInfoOpenPbrEXT;" in header: defines.append("/DREMIX_PLUS_HEADER_OPEN_PBR=1")
+    objects = ROOT / "build/plus-win"
+    objects.mkdir(parents=True, exist_ok=True)
+    common = [compiler, "/nologo", "/std:c++17", "/EHsc", "/O2", "/MD", "/clang:-fuse-ld=lld", *defines,
+              f"/I{ROOT / 'native'}", f"/I{ROOT / 'build/generated'}", f"/I{ROOT / 'build/_deps/json-src/single_include'}",
+              f"/I{include}", f"/Fo{objects}/"]
+    run([*common, ROOT / "native/renderer_main.cpp", ROOT / "native/channel.cpp", f"/Fe{ROOT / 'build/remix-renderer-plus.exe'}", "user32.lib"])
+    run([*common, ROOT / "tests/remix_plus_submission_tests.cpp", f"/Fe{ROOT / 'build/remix_plus_submission_tests.exe'}"])
+
+
 def openremix(jobs, source, library=None):
     if library:
         if not library.is_file(): raise RuntimeError(f"OpenRemix library not found: {library}")
@@ -273,7 +303,8 @@ def editor(jobs, openremix_source=None, openremix_library=None, remix_plus_sourc
         flags += [f"-DVulkan_INCLUDE_DIR={DEPS / 'godot/thirdparty/vulkan/include'}"]
     if openremix_source: flags += [f"-DOPENREMIX_SOURCE_DIR={openremix_source.resolve()}"]
     if openremix_library: flags += [f"-DOPENREMIX_LIBRARY={openremix_library.resolve()}"]
-    if remix_plus_source: flags += [f"-DREMIX_PLUS_INCLUDE_DIR={(remix_plus_source / 'public/include').resolve()}"]
+    # Off Windows the Plus worker is cross-built instead (remix_plus_worker).
+    if remix_plus_source and WINDOWS: flags += [f"-DREMIX_PLUS_INCLUDE_DIR={(remix_plus_source / 'public/include').resolve()}"]
     cmake(ROOT, ROOT / "build", flags, jobs, install=False)
 
 
@@ -312,10 +343,19 @@ def main():
     if args.target == "remix-plus" and not args.remix_plus_source:
         raise RuntimeError("Set --remix-plus-source to a built Remix Plus checkout")
     if args.target in ["all", "editor", "remix-plus"]: editor(args.jobs, args.openremix_source, args.openremix_library, args.remix_plus_source)
-    if args.target in ["all", "remix-plus"] and args.remix_plus_source: remix_plus(args.remix_plus_source)
+    if args.target in ["all", "remix-plus"] and args.remix_plus_source:
+        if not WINDOWS: remix_plus_worker(args.remix_plus_source.resolve())
+        remix_plus(args.remix_plus_source)
     if args.target in ["all", "openremix"]: openremix(args.jobs, args.openremix_source, args.openremix_library)
     if args.target in ["all", "test"]:
         run(["ctest", "--test-dir", ROOT / "build", "--output-on-failure"])
+        # The cross-built Plus worker's tests are a Windows program: ctest does not know them.
+        if not WINDOWS and (ROOT / "build/remix_plus_submission_tests.exe").exists() and shutil.which(wine()):
+            saved = ENV.get("WINEDEBUG")
+            ENV.setdefault("WINEDEBUG", "-all")
+            try: run([wine(), ROOT / "build/remix_plus_submission_tests.exe"])
+            finally:
+                if saved is None: ENV.pop("WINEDEBUG", None)
         # A fresh checkout has no .godot folder: Godot loads the editor's
         # GDExtension only once an import has listed it there.
         if not (ROOT / "app/.godot/extension_list.cfg").exists():
@@ -355,6 +395,13 @@ def main():
         run([godot_binary(), "--path", ROOT / "app", "--script", "res://tests/layout_view_smoke.gd"])
         run([godot_binary(), "--path", ROOT / "app", "--script", "res://tests/gpu_smoke.gd"])
         run([godot_binary(), "--path", ROOT / "app", "--script", "res://tests/capture_textures_smoke.gd"])
+        # Remix Plus in the viewport, where its worker and runtime are set up (bootstrap.py remix-plus).
+        plus_worker = ROOT / ("build/remix-renderer-plus.exe")
+        try: plus_runtime = json.loads((ROOT / "build/runtime_paths.json").read_text()).get("remix", "")
+        except (OSError, ValueError): plus_runtime = ""
+        if plus_worker.exists() and plus_runtime.lower().endswith(".dll") and (WINDOWS or shutil.which(wine())):
+            run([godot_binary(), "--path", ROOT / "app", "--script", "res://tests/remix_plus_viewport_smoke.gd"])
+            run([godot_binary(), "--path", ROOT / "app", "--script", "res://tests/remix_plus_handover_stress.gd"])
         if not WINDOWS:
             if args.openremix_library: ENV["OPENREMIX_RUNTIME_PATH"] = str(args.openremix_library.resolve())
             run([godot_binary(), "--gpu-validation", "--gpu-abort", "--path", ROOT / "app", "--script", "res://tests/openremix_smoke.gd"])

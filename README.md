@@ -16,10 +16,11 @@ animation) and the texture transform go with opaque and translucent materials, t
 The inspector offers the texture transform on glass and water too. Runtime options a runtime does not have are logged
 and skipped instead of stopping the render settings.
 
-Where the runtime reads the OpenPBR struct, the worker sets `rtx.opaqueMaterial.energyConservingBsdf.mode` to 1
-("Opt-in materials only"), as a mod whose materials opt in to the energy-conserving BSDF does in its `rtx.conf`:
-materials with BSDF Model "Energy-conserving" show their OpenPBR inputs, and every other material keeps the legacy
-look.
+Where the runtime reads the OpenPBR struct, the worker sets `rtx.opaqueMaterial.energyConservingBsdf.mode` to 2
+("All opaque materials"), the runtime's default: every opaque material is shaded by the energy-conserving BSDF and
+shows its OpenPBR inputs, as in a game that leaves the mode alone. The worker sets it because Remix Plus builds from
+before that default start at Legacy. A project whose `rtx.conf` sets the mode to 0 (Legacy) or 1 (only materials
+with BSDF Model "Energy-conserving") looks different in game for the materials that stay on the legacy BSDF.
 
 The inspector dims fields the active renderer does not show, and says which fields (such as the Remix Flags) show in
 game only; they stay editable, since a mod is authored for the game's runtime. Material inputs a mod leaves unset
@@ -38,8 +39,8 @@ the renderer: a packaged mod with them does nothing in game until Remix Plus rea
 | --- | --- | --- | --- |
 | Albedo tint, spec/gloss, texture transform, emission-only sprite sheets, DLSS control mask | `inputs:albedo_tint`, `inputs:roughness_encoding`, `inputs:specular_metal_*`, `inputs:texture_*`, `inputs:enable_emission_animated_only`, `inputs:*dlss_control_mask*` | Shown | Yes |
 | Clear coat and pearlescent tint | `inputs:clear_coat_weight/_roughness`, `inputs:pearlescent_color/_weight/_exponent` (opaque materials) | Sent as `remixapi_MaterialInfoOpaqueClearCoatEXT` | Yes, with the legacy BSDF and the energy-conserving one. An unset coat roughness is 0.05 |
-| Energy-conserving BSDF: per-material opt-in and OpenPBR inputs | `inputs:bsdf_model` (`int`, 0 or 1); `inputs:base_diffuse_roughness`, `inputs:specular_weight`, `inputs:specular_ior` (`float`), `inputs:specular_color` (`color3f`, also the F82 metal tint); the coat's `inputs:clear_coat_color` (`color3f`), `_ior`, `_darkening`, `_roughness_ramp_min/_max` (`float`), `_weight_texture` (asset) and `_weight_texture_channel` (`int`); `inputs:fuzz_weight`, `_roughness` (`float`), `inputs:fuzz_color` (`color3f`); `inputs:thin_film_ior` (`float`). Opaque materials | Sent as `remixapi_MaterialInfoOpenPbrEXT` (API 1.12) where the runtime reports it, all but the coat weight map (the API takes it only as a texture made through `CreateTexture`) | Only where the energy-conserving BSDF shades the material: the runtime's `rtx.opaqueMaterial.energyConservingBsdf.mode` is Legacy (0) by default; at 1 only materials with `bsdf_model` 1 use it, at 2 every opaque material. Names, USD types, ranges and defaults are the runtime's |
-| Thin-walled transmission | Nothing new: `inputs:subsurface_measurement_distance` at 0.05 or less, with the single scattering albedo and its map | As before | Where the energy-conserving BSDF shades the material, it replaces the legacy thin-opaque model; the tooltip says so |
+| Energy-conserving BSDF: per-material opt-in and OpenPBR inputs | `inputs:bsdf_model` (`int`, 0 or 1); `inputs:base_diffuse_roughness`, `inputs:specular_weight`, `inputs:specular_ior` (`float`), `inputs:specular_color` (`color3f`, also the F82 metal tint); the coat's `inputs:clear_coat_color` (`color3f`), `_ior`, `_darkening`, `_roughness_ramp_min/_max` (`float`), `_weight_texture` (asset) and `_weight_texture_channel` (`int`); `inputs:fuzz_weight`, `_roughness` (`float`), `inputs:fuzz_color` (`color3f`); `inputs:thin_film_ior` (`float`). Opaque materials | Sent as `remixapi_MaterialInfoOpenPbrEXT` (API 1.12) where the runtime reports it, all but the coat weight map (the API takes it only as a texture made through `CreateTexture`) | Where the energy-conserving BSDF shades the material: the runtime's `rtx.opaqueMaterial.energyConservingBsdf.mode` is 2 by default, every opaque material; at 1 only materials with `bsdf_model` 1 use it, and a project that sets 0 (Legacy) keeps the legacy look. Names, USD types, ranges and defaults are the runtime's |
+| Thin-walled transmission | Nothing new: `inputs:subsurface_measurement_distance` at 0.05 or less, with the single scattering albedo and its map | As before | Where the energy-conserving BSDF shades the material (every opaque material by default), it replaces the legacy thin-opaque model; the tooltip says so |
 | Dielectric specular and specular occlusion | `inputs:dielectric_specular`, `inputs:dielectric_specular_direct_only`, `inputs:specular_occlusion_constant/_strength` (opaque materials) | Not shown (the worker does not send their API structs yet) | While `rtx.hostImport.enableMaterialDielectricSpecular` (and `...DirectOnly`) or `rtx.specularOcclusion.enable` is on |
 | Second texture coordinate set | `primvars:st1` (`texCoord2f[]`) on a mesh. Model import (FBX, glTF, OBJ) writes a model's second UV channel there; captured and ingested USD meshes keep theirs, through save and packaging | Sent as `remixapi_MeshInfoSecondaryTexcoordEXT` where `remixapi_GetSecondaryTexcoordVersion` is 1 or more | Not yet: the game reads one set per mesh, the first of `primvars:st`, `uv`, `st0`, `st1`, `st2`, `UVMap` (`usd_mesh_importer.cpp`); `st1` beside `st` is ignored. The viewport picks the first set the same way, so a mesh whose first set is `st1` shows no second set |
 | Detail layers: a detail normal map and a masked layer on the second set, with vertex colour weights | `inputs:detail_normal_texture`, `_strength`, `_texcoord_scale`; `inputs:layer_mask_texture`, `_channel`, `_strength`; `inputs:layer_albedo`, `_roughness`, `_metallic`, `_texcoord_scale`; `inputs:detail_normal_vertex_weight` (+ `_channel`), `inputs:layer_mask_vertex_threshold` (+ `_channel`), `inputs:layer_mask_edge_width` (opaque materials) | Sent as `remixapi_MaterialInfoOpaqueDetailLayersEXT` (revision 1) and its weights struct (revision 2) | Not yet: the runtime takes detail layers from a plugin's API call only. The inputs are the API's fields in USD spelling, proposed for when it reads them |
@@ -61,7 +62,8 @@ sprite sheet, second texture coordinate set, detail layers), `REMIX_PLUS_HEADER_
 Remix Plus's API headers include `windows.h`, so `remix-renderer-plus` and `remix_plus_submission_tests` are Windows
 programs: on other systems CMake warns and skips them. On Linux they cross-build with clang-cl and an
 [xwin](https://github.com/Jake-Shadle/xwin) Windows SDK, as the runtime's own Linux builds do (its
-`scripts-common/xwin/clang-cl` wrapper sets the SDK paths from `DXVK_XWIN_ROOT`), and the tests run under Wine:
+`scripts-common/xwin/clang-cl` wrapper sets the SDK paths from `DXVK_XWIN_ROOT`), and the tests run under Wine.
+`python scripts/bootstrap.py remix-plus --remix-plus-source <dxvk-remix>` does this on Linux (next section); by hand:
 
 ```sh
 CL=<dxvk-remix>/scripts-common/xwin/clang-cl
@@ -76,8 +78,78 @@ wine remix_plus_submission_tests.exe
 
 Add `/DREMIX_PLUS_HEADER_MATERIAL_EXTS=1`, `/DREMIX_PLUS_HEADER_SKY_LIT_PARTICLE=1` and
 `/DREMIX_PLUS_HEADER_OPEN_PBR=1` with headers that declare those structs (current Remix Plus `dev` declares all of
-them); CMake detects them. The Linux editor cannot use
-such a worker: its frames reach Godot as Vulkan opaque file descriptors over a Unix socket (SCM_RIGHTS), which a Windows worker under Wine cannot send.
+them); CMake and `bootstrap.py` detect them.
+
+## Remix Plus on Linux
+
+Remix Plus's runtime is a Windows `d3d9.dll`, so the Linux editor runs the Windows worker under Wine and shows its
+frames in the viewport like any other renderer's:
+
+```sh
+export DXVK_XWIN_ROOT=<xwin Windows SDK>     # as for the runtime's own Linux build
+python scripts/bootstrap.py remix-plus --remix-plus-source <built Remix Plus checkout>
+python scripts/bootstrap.py run
+```
+
+`remix-plus` builds the editor, cross-builds `build/remix-renderer-plus.exe` and registers the checkout's
+`_output/d3d9.dll` as the Remix renderer's runtime. When the Remix renderer's runtime is a `.dll`, the editor starts
+that worker with Wine (`wine` on the `PATH`, or `REMIX_WINE`). Without `WINEPREFIX` the worker gets a Wine prefix of
+its own in the editor's data folder, created on first use (which takes about a minute); with it, that prefix is
+used. Wine needs a working Vulkan driver; nothing has to be installed into the prefix.
+
+How the frames get to the editor. The native Linux worker hands Godot a Vulkan image and two semaphores as file
+descriptors over a Unix socket (`native/shared_frame.h`). A Windows program under Wine cannot: Wine gives it Windows
+handles, and the file descriptors behind a Vulkan image exist only on the Linux side of the process. So the editor
+loads a small Vulkan layer into the worker, `VK_LAYER_OPENTOOLKIT_frame_relay` (`native/frame_relay_layer.cpp`, built
+as `build/frame_relay/`). The Vulkan loader Wine uses puts it below Wine's own Vulkan translation, where it sees the
+real device. When the runtime creates its device, the layer creates the shared image and the semaphores there, as
+the native runtime does, and sends them to the editor's socket. For each frame the editor asks for, it copies the
+presented image into the shared image on the GPU, waits until the copy is done, and lets the present go on to the
+worker's hidden window. The editor side is unchanged: it imports the same descriptor and copies the image when
+"ready" is signaled.
+
+The runtime presents on a thread of its own, after the worker's `Present` call has returned, and may present more
+or fewer images than the editor asked for. The editor may wait on "ready" only for a copy that was really
+submitted, so the worker and the layer count: a small file beside the socket (`<socket>.frames`) holds the number
+of frames the worker asked for and the number the layer copied. The layer copies a present only when one is asked
+for, and the worker answers a frame request only when the copy is there (`shared_frame` in the answer says whether
+it is; the editor waits for the shared image only then). If the layer has to stop, the worker reports its reason.
+
+The layer is enabled only for the worker the editor starts, through `VK_INSTANCE_LAYERS` and `VK_ADD_LAYER_PATH` in
+that process's environment, and does nothing without `OPENTOOLKIT_FRAME_CHANNEL`. It writes `ok` or the reason it
+could not share frames beside the socket; if it could not (or the layer is missing), the worker shows its preview in
+its own window and the status line says why. `OPENTOOLKIT_FRAME_RELAY_LOG=1` makes it report the cost of its copies
+in the renderer log.
+
+The copy takes 0.02 to 0.06 ms of the worker's time a frame to record and submit (960x540, RTX 5080, measured with
+`OPENTOOLKIT_FRAME_RELAY_LOG=1`). The layer then waits until the GPU has finished it: 0.04 to 0.1 ms after a cheap
+frame (the runtime's progress screen), 1 to 4 ms with a path-traced scene, because the copy is queued behind the
+frame's own rendering.
+
+On a first run the runtime compiles its shaders and shows its progress screen in the viewport until they are ready.
+That can take 10 minutes or more (one pipeline, `composite_sky_provider`, took most of it on the test machine); later
+runs start from the caches in well under a second.
+
+`bootstrap.py gpu-test` runs two tests of this when the worker is built. `app/tests/remix_plus_viewport_smoke.gd`
+checks that the viewport shows the shared frames and that an edit of an energy-conserving BSDF input (fuzz) changes
+the image. `app/tests/remix_plus_handover_stress.gd` keeps one session busy: a material edit per frame, bursts of
+edits right behind an edited frame, output size changes and a worker restart, with frames arriving throughout.
+
+Limits: DLSS needs NVIDIA's NGX libraries in the Wine prefix (Proton ships them; plain Wine does not), otherwise the
+runtime falls back to its other upscalers. A runtime that presents in an sRGB swapchain format other than
+`R8G8B8A8_SRGB` shows darker than it is (the layer logs it); Remix Plus presents in `R8G8B8A8_UNORM`, which is
+copied as it is. The portable package does not include the Plus worker.
+
+## Lights in fog and haze
+
+A light's "Show in fog and haze" checkbox leaves it out of fog and haze while it still lights surfaces, and "Fog and
+haze strength" sets how strongly it shows there (1 is normal). Both are one attribute, `inputs:volumetric_radiance_scale`
+(`float`, 0 to 65504, default 1): unchecked is 0, and checking it again brings back the last strength, or 1 when the
+project was reopened since. It is written only once changed, and works on lights you add and on captured lights a mod
+overrides. The stock RTX Remix runtime (since its 03/2025 update) and Remix Plus read it on sphere, rect, disk, cylinder
+and distant lights, not on dome lights. Remix Plus's sky haze (NUMOS) uses it for every one of those but distant lights,
+as it has its own sun. The viewport sends it to each runtime. OpenRemix applies it there, but does not read it from a
+mod yet.
 
 ## Remix Logic
 

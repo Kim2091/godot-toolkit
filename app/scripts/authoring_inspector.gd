@@ -24,6 +24,9 @@ var active_renderer := ""
 var runtime_capabilities: Dictionary = {}
 var shown_fields: Array = []
 var shown_values: Dictionary = {}
+# The last non-zero value of each field with a switch, and whether the authoring
+# layer set it, so switching off and on again puts it back.
+var switch_memory: Dictionary = {}
 
 func _label(text: String, parent: Node) -> Label:
 	var label := Label.new(); label.text = text
@@ -288,8 +291,40 @@ func _commit_spin(id: String) -> void:
 	command[entry.property if entry.has("fields") else "value"] = next
 	command_requested.emit(command)
 
+# A checkbox above a number ("switch"): off sets the number to 0, on brings back
+# the last non-zero one. A value the authoring layer did not set comes back by a
+# reset, so nothing stays written.
+func _switch_row(field: Dictionary, parent: Node) -> CheckButton:
+	var row := _inline_row(field.switch.label, parent, field.switch.get("tooltip", ""))
+	var toggle := CheckButton.new(); toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toggle.tooltip_text = field.switch.get("tooltip", "")
+	row.add_child(toggle)
+	# As wide as the other rows' reset button, to line the checkbox up with theirs.
+	var spacer := Button.new(); spacer.text = "↺"; spacer.modulate.a = 0; spacer.disabled = true
+	spacer.focus_mode = Control.FOCUS_NONE; spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.get_parent().add_child(spacer)
+	toggle.toggled.connect(func(on: bool): _set_switch(field, on))
+	return toggle
+
+func _set_switch(field: Dictionary, on: bool) -> void:
+	var id: String = field.path + "|" + field.property
+	if updating or _is_set(values.get(id)) == on:
+		return
+	var last: Dictionary = switch_memory.get(project_directory + "|" + id, {})
+	var next: float = last.get("value", field.default) if on else 0.0
+	values[id] = next
+	pending_spins.erase(id)
+	controls[id].widget.set_value_no_signal(next)
+	var command := {"path": field.path, "property": field.property, "label": field.switch.label if on else "Do not " + String(field.switch.label).to_lower()}
+	if on and controls[id].get("overridden", false) and not last.get("overridden", true):
+		command["op"] = "reset_authoring_property"
+	else:
+		command["op"] = "set_authoring_property"; command["value"] = next
+	command_requested.emit(command)
+
 func _field(field: Dictionary, parent: Node) -> void:
 	var id: String = field.path + "|" + field.property
+	var switch: CheckButton = _switch_row(field, parent) if field.has("switch") else null
 	var value_box := _inline_row(field.label, parent, field.get("tooltip", ""))
 	var reset := Button.new(); reset.text = "↺"; reset.tooltip_text = "Reset override in the active authoring layer"
 	value_box.get_parent().add_child(reset)
@@ -348,6 +383,7 @@ func _field(field: Dictionary, parent: Node) -> void:
 	if field.property == "inputs:radius":
 		widget.tooltip_text = "Physical emitter radius in scene units, not illumination range. Keep the emitter outside surrounding geometry."
 	controls[id] = {"widget": widget, "reset": reset, "request": command}
+	if switch != null: controls[id]["switch"] = switch
 
 func _update_field(field: Dictionary, field_values: Dictionary) -> void:
 	var id: String = field.path + "|" + field.property
@@ -398,6 +434,12 @@ func _update_field(field: Dictionary, field_values: Dictionary) -> void:
 			if child is Button:
 				child.disabled = not enabled
 	widget.set_block_signals(false)
+	if controls[id].has("switch"):
+		controls[id]["overridden"] = field.get("overridden", false)
+		if _is_set(field.value):
+			switch_memory[project_directory + "|" + id] = {"value": field.value, "overridden": field.get("overridden", false)}
+		controls[id].switch.set_pressed_no_signal(_is_set(field.value))
+		controls[id].switch.disabled = not enabled
 
 func _choose_texture(commit: Callable, filters := PackedStringArray(["*.dds ; DDS textures"]), texture := true) -> void:
 	var dialog := FileDialog.new(); dialog.access = FileDialog.ACCESS_FILESYSTEM

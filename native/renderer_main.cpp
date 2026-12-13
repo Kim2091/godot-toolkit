@@ -111,7 +111,19 @@ remixapi_Transform transformed(const remixapi_Transform& delta, const remixapi_T
 }
 #ifdef _WIN32
 using NativePath = std::wstring;
-NativePath native_path(const std::string& value) { return std::filesystem::u8path(value).wstring(); }
+// Under Wine the editor is a Linux program and sends Linux paths: Wine names the drive that holds them.
+NativePath native_path(const std::string& value) {
+  using DosFileName = wchar_t* (CDECL*)(const char*);
+  static const auto dos_file_name = reinterpret_cast<DosFileName>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "wine_get_dos_file_name"));
+  if (dos_file_name && !value.empty() && value[0] == '/') {
+    if (wchar_t* converted = dos_file_name(value.c_str())) {
+      NativePath result(converted);
+      HeapFree(GetProcessHeap(), 0, converted);
+      return result;
+    }
+  }
+  return std::filesystem::u8path(value).wstring();
+}
 LRESULT CALLBACK preview_window_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
   // The swapchain follows the client area, so it may exceed the desktop size.
   if (message == WM_GETMINMAXINFO) { reinterpret_cast<MINMAXINFO*>(lparam)->ptMaxTrackSize = {16384, 16384}; return 0; }
@@ -144,6 +156,16 @@ public:
     if (renderer != "remix" && renderer != "openremix") throw std::runtime_error("Unknown renderer");
     openremix_ = renderer == "openremix";
     auto path = native_path(message.at("library").get<std::string>());
+#if defined(_WIN32) && defined(REMIX_PLUS_API)
+    // In the editor's viewport nobody can answer the runtime's dialogs: its welcome
+    // guide would cover the scene until a click the viewport never passes on, and a
+    // message box behind a hidden window would stop the worker. The runtime reads
+    // both from its environment as it loads.
+    if (message.contains("frame_process") || message.contains("frame_relay")) {
+      SetEnvironmentVariableW(L"RTX_AUTOMATION_DISABLE_BLOCKING_DIALOG_BOXES", L"1");
+      SetEnvironmentVariableW(L"RTX_HIDE_SPLASH_MESSAGE", L"1");
+    }
+#endif
     checked(remixapi_lib_loadRemixDllAndInitialize(path.c_str(), &api_, &library_), "Load runtime");
     remixapi_StartupInfo info{};
     info.sType = REMIXAPI_STRUCT_TYPE_STARTUP_INFO;
@@ -156,13 +178,15 @@ public:
 #ifdef _WIN32
     // An exported frame replaces the preview window, which stays hidden but keeps its swapchain.
     const bool export_frame = message.contains("frame_process");
+    // Under Wine the Linux editor's Vulkan layer copies each presented frame instead (frame_relay_layer.cpp).
+    const bool relay_frame = !export_frame && message.contains("frame_relay");
     const wchar_t* class_name = L"GodotRemixRenderer";
     WNDCLASSW window_class{}; window_class.lpfnWndProc = preview_window_procedure;
     window_class.hInstance = GetModuleHandleW(nullptr); window_class.lpszClassName = class_name;
     RegisterClassW(&window_class);
     RECT bounds{0, 0, LONG(width_), LONG(height_)};
     AdjustWindowRect(&bounds, WS_OVERLAPPEDWINDOW, FALSE);
-    window_ = CreateWindowExW(0, class_name, L"Remix render preview", WS_OVERLAPPEDWINDOW | (export_frame ? 0 : WS_VISIBLE),
+    window_ = CreateWindowExW(0, class_name, L"Remix render preview", WS_OVERLAPPEDWINDOW | (export_frame || relay_frame ? 0 : WS_VISIBLE),
       CW_USEDEFAULT, CW_USEDEFAULT, bounds.right - bounds.left, bounds.bottom - bounds.top, nullptr, nullptr, window_class.hInstance, nullptr);
     if (!window_) throw std::runtime_error("Could not create renderer window");
     info.hwnd = reinterpret_cast<remixapi_HWND>(window_);
@@ -266,6 +290,23 @@ public:
         if (openremix_) throw;
         export_error = error.what(); ShowWindow(window_, SW_SHOWNORMAL);
       }
+    } else if (relay_frame) {
+      // The layer shared the frame while Startup created the Vulkan device, and wrote how that went.
+      std::string status;
+      std::getline(std::ifstream(native_path(message.at("frame_relay").get<std::string>())), status);
+      while (!status.empty() && (status.back() == '\r' || status.back() == ' ')) status.pop_back();
+      if (status == "ok") {
+        // The layer copies a present only when asked to, and counts its copies (frame_relay_layer.cpp).
+        relay_status_ = message.at("frame_relay").get<std::string>();
+        auto counters = relay_status_.substr(0, relay_status_.rfind(".status")) + ".frames";
+        relay_counters_ = CreateFileW(native_path(counters).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (relay_counters_ == INVALID_HANDLE_VALUE) status = "the worker could not open the frame counter file";
+      }
+      if (status == "ok") shared_ = true;
+      else {
+        export_error = status.empty() ? "The frame relay Vulkan layer did not load in the renderer worker" : "The frame relay could not share frames: " + status;
+        ShowWindow(window_, SW_SHOWNORMAL);
+      }
     }
 #endif
     if (!openremix_) {
@@ -283,13 +324,14 @@ public:
     // effect as textures are first registered, so set it before the scene arrives.
     checked(api_.SetConfigVariable("rtx.texturemanager.samplerFeedbackEnable", "False"), "Keep viewport textures at full resolution");
 #ifdef REMIX_PLUS_API
-    // The energy-conserving BSDF at "Opt-in materials only", as a mod whose
-    // materials opt in sets it: materials with BSDF Model "Energy-conserving"
-    // show their OpenPBR inputs, every other material keeps the legacy look.
-    // Only where the runtime reads the OpenPBR struct; an older runtime without
-    // the option records it as unsupported.
+    // The energy-conserving BSDF at "All opaque materials", the runtime's
+    // default: every opaque material shows its OpenPBR inputs, as in a game that
+    // leaves the mode alone. Set here because Remix Plus builds from before
+    // that default start at Legacy, where the inputs would never show. Only
+    // where the runtime reads the OpenPBR struct; an older runtime without the
+    // option records it as unsupported.
     if (plus_support_.reads(remix_plus::open_pbr_type))
-      optional_options_.apply(Json{{"rtx.opaqueMaterial.energyConservingBsdf.mode", "1"}},
+      optional_options_.apply(Json{{"rtx.opaqueMaterial.energyConservingBsdf.mode", "2"}},
                               [&](const char* key, const char* value) { return api_.SetConfigVariable(key, value); });
 #endif
     }
@@ -298,7 +340,7 @@ public:
     Json result{{"status", "ready"}, {"presentation", shared_ ? "shared_vulkan" : "native_window"}, {"width", width_}, {"height", height_},
       {"capabilities", {{"dlss", dlss_}, {"ray_reconstruction", ray_reconstruction_}, { "nis", nis_}, {"fsr31", fsr_}, {"pathtrace", pathtrace_}, {"pathtrace_unavailable", pathtrace_reason_}, {"reconstruction_unavailable", reconstruction_reason_}, {"nrd", nrd_}, {"taa", taa_}, {"renderer", renderer}}}};
 #ifdef _WIN32
-    if (shared_) result["frame"] = exported;
+    if (shared_ && !exported.is_null()) result["frame"] = exported;
     if (!export_error.is_null()) result["frame_error"] = export_error;
 #endif
 #ifdef REMIX_PLUS_API
@@ -604,6 +646,10 @@ public:
       checked(api_.DrawInstance(&instance), "DrawInstance");
     }
     for (auto light : lights_) checked(api_.DrawLightInstance(light), "DrawLightInstance");
+#ifdef _WIN32
+    // Ask the frame relay for one copy, unless one it made is still to be reported.
+    if (relay_counters_ != INVALID_HANDLE_VALUE && relay_reported_ == relay_requested_) relay_counter(0, ++relay_requested_, true);
+#endif
     remixapi_PresentInfo present{}; present.sType = REMIXAPI_STRUCT_TYPE_PRESENT_INFO;
     checked(api_.Present(&present), "Present");
     if (frame_ == 0 && !openremix_) {
@@ -613,6 +659,30 @@ public:
       checked(api_.SetConfigVariable("rtx.enableStochasticAlphaBlend", "True"), "Enable alpha blending in the viewport");
     }
     Json result{{"status", "presented"}, {"revision", revision_}, {"frame", ++frame_}};
+#ifdef _WIN32
+    if (relay_counters_ != INVALID_HANDLE_VALUE) {
+      // The editor may wait for the shared frame only when this present was copied into it.
+      // The runtime presents on its own thread after Present returns, so wait for the copy: the editor's wait on
+      // "ready" is valid only once the copy that signals it is submitted. A frame that takes longer is reported
+      // by a later request.
+      uint64_t copied = relay_reported_;
+      const auto waiting_since = GetTickCount64();
+      for (unsigned tries = 0;; ++tries) {
+        relay_counter(8, copied, false);
+        if (copied > relay_reported_ || GetTickCount64() - waiting_since > 2000) break;
+        if (tries < 2000) SwitchToThread(); else Sleep(1);
+      }
+      const bool fresh = copied > relay_reported_;
+      result["shared_frame"] = fresh;
+      if (fresh) { relay_reported_ = copied; relay_misses_ = 0; }
+      else if (++relay_misses_ == 1) relay_missing_since_ = GetTickCount64();
+      else if (relay_misses_ >= 30 && GetTickCount64() - relay_missing_since_ > 30000) {
+        std::string status;
+        std::getline(std::ifstream(native_path(relay_status_)), status);
+        throw std::runtime_error(status.rfind("stopped", 0) == 0 ? "The frame relay " + status : "The frame relay copied no frame for 30 seconds");
+      }
+    }
+#endif
     if (openremix_) {
       remixapi_BackendCapabilitiesEXT backend{}; backend.structSize = sizeof(backend);
       remixapi_ReconstructionDiagnosticsEXT reconstruction{}; reconstruction.structSize = sizeof(reconstruction);
@@ -1023,6 +1093,7 @@ private:
     float angle = data.value("angle", 0.53f) * float(3.141592653589793 / 180.0);
     float cone = data.value("cone_angle", 180.f) * float(3.141592653589793 / 180.0);
     float softness = data.value("cone_softness", 0.f), focus = data.value("focus", 0.f);
+    float volumetric = data.value("volumetric_radiance_scale", 1.f);
     remixapi_LightInfoDomeEXT dome{}; dome.sType = REMIXAPI_STRUCT_TYPE_LIGHT_INFO_DOME_EXT;
     auto texture = native_path(data.value("texture", std::string()));
     if (type == "DomeLight") {
@@ -1035,6 +1106,7 @@ private:
       usd.pRadius = &radius; usd.pWidth = &width; usd.pHeight = &height; usd.pLength = &length;
       usd.pAngleRadians = &angle; usd.pConeAngleRadians = &cone; info.pNext = &usd;
       usd.pConeSoftness = &softness; usd.pFocus = &focus;
+      usd.pVolumetricRadianceScale = &volumetric;
     }
     // OpenRemix: an IES profile (UsdLuxShapingAPI's file) and a light cookie,
     // chained in front of the light's own description as OpenRemix's
@@ -1092,6 +1164,18 @@ private:
   bool openremix_ = false, pathtrace_ = false, fsr_ = false, nrd_ = false, taa_ = false;
   bool running_ = false;
   bool shared_ = false;
+#ifdef _WIN32
+  // Reads or writes one of the two counters the frame relay layer shares with this worker.
+  void relay_counter(DWORD offset, uint64_t& value, bool write) {
+    OVERLAPPED at{}; at.Offset = offset;
+    DWORD done = 0;
+    const BOOL ok = write ? WriteFile(relay_counters_, &value, sizeof(value), &done, &at) : ReadFile(relay_counters_, &value, sizeof(value), &done, &at);
+    if (!ok || done != sizeof(value)) throw std::runtime_error("Could not use the frame relay's counter file");
+  }
+  HANDLE relay_counters_ = INVALID_HANDLE_VALUE;
+  std::string relay_status_;
+  uint64_t relay_requested_ = 0, relay_reported_ = 0, relay_misses_ = 0, relay_missing_since_ = 0;
+#endif
   bool dlss_ = false;
   bool ray_reconstruction_ = false;
   // The pinned Linux native renderer compiles out NIS with NO_VENDOR_APIS.

@@ -10,9 +10,11 @@ Checked against Remix Plus (RemixProjGroup/dxvk-remix) `dev` at `1ee4a2c`, Remix
   weight, colour (also the F82 metal tint) and IOR, the coat's colour, IOR, darkening, weight map and roughness ramp,
   fuzz (`inputs:fuzz_weight/_color/_roughness`) and the thin-film IOR. Names, USD types, ranges and defaults are the
   runtime's. The tooltips say they act only where the runtime's energy-conserving BSDF shades the material
-  (`rtx.opaqueMaterial.energyConservingBsdf.mode`, Legacy by default).
+  (`rtx.opaqueMaterial.energyConservingBsdf.mode`: 2, every opaque material, is the default; a project that sets 0
+  keeps the legacy look).
 - The viewport sends them as `remixapi_MaterialInfoOpenPbrEXT` (API 1.12) where the runtime reports the struct, all
-  but the coat weight map, and sets the energy-conserving BSDF's mode to "Opt-in materials only" there.
+  but the coat weight map, and sets the energy-conserving BSDF's mode to "All opaque materials" there, the runtime's
+  default.
 - Clear coat and pearlescent tint: Remix Plus reads them from a mod as well as from the API. An unset coat roughness
   is 0.05, as in the runtime.
 - Dielectric specular and specular occlusion (`inputs:dielectric_specular`, `..._direct_only`,
@@ -24,6 +26,15 @@ Checked against Remix Plus (RemixProjGroup/dxvk-remix) `dev` at `1ee4a2c`, Remix
 - Sky-lit particles reach the viewport (`remixapi_MaterialInfoOpaqueSkyLitParticleEXT`).
 - Animate Emission Only and the texture transform on glass and water too.
 - The thin-walled transmission and SCCR world-unit displacement tooltips describe what the runtime does.
+
+### Remix Plus on Linux
+
+- The Linux editor shows Remix Plus in the viewport: it runs the Windows worker under Wine, and a Vulkan layer in
+  that worker (`VK_LAYER_OPENTOOLKIT_frame_relay`) shares its frames with the editor. `bootstrap.py remix-plus`
+  cross-builds the worker on Linux (README, "Remix Plus on Linux").
+- The worker and the layer count the frames asked for and copied, so the editor waits for a shared frame only when
+  its copy is submitted: the runtime presents on its own thread, after the worker's `Present` call has returned.
+- In the embedded viewport the worker keeps the runtime's welcome guide and message boxes off, on Windows too.
 
 ### Remix Plus meshes and lights
 
@@ -38,6 +49,12 @@ Checked against Remix Plus (RemixProjGroup/dxvk-remix) `dev` at `1ee4a2c`, Remix
 - Every one of the 25 Remix categories on a mesh, with a tooltip each saying what it does and whether OpenRemix acts
   on it.
 - A material's Remix Flags (Ignore Material, Preload Textures), in game only.
+
+### Lights in fog and haze
+
+- Every light but dome lights has "Show in fog and haze" and "Fog and haze strength" (1 by default), to leave a light
+  out of fog or change how strongly it shows there, without changing how it lights surfaces. Written as
+  `inputs:volumetric_radiance_scale` only when changed, for RTX Remix and Remix Plus, and sent to the viewport.
 
 ### Remix Plus viewport
 
