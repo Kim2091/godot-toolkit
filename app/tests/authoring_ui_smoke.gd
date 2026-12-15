@@ -141,6 +141,7 @@ func run() -> void:
 		not note_of.call("inputs:layer_mask_vertex_threshold").contains("Not shown") and note_of.call("inputs:detail_normal_strength").contains("API only"),
 		"A dev runtime with the second texture coordinate set shows the detail layers (still API only in game) and sky-lit particles")
 	check(dimmed.call("inputs:bsdf_model") and dimmed.call("inputs:fuzz_weight") and dimmed.call("inputs:specular_occlusion_constant") and
+		dimmed.call("inputs:specular_occlusion_texture") and
 		note_of.call("inputs:fuzz_weight").contains("does not read it"),
 		"BSDF inputs dim where the runtime lacks the OpenPBR struct; in-game-only inputs stay dimmed")
 	inspector.set_runtime("remix", {"renderer": "remix", "remix_plus": {"options_unsupported": [], "structs": {

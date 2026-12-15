@@ -18,7 +18,7 @@ Checked against Remix Plus (RemixProjGroup/dxvk-remix) `dev` at `1ee4a2c`, Remix
 - Clear coat and pearlescent tint: Remix Plus reads them from a mod as well as from the API. An unset coat roughness
   is 0.05, as in the runtime.
 - Dielectric specular and specular occlusion (`inputs:dielectric_specular`, `..._direct_only`,
-  `inputs:specular_occlusion_constant/_strength`): in game only, behind the runtime options that gate them.
+  `inputs:specular_occlusion_constant/_strength/_texture`): in game only, behind the runtime options that gate them.
 - Detail layers (a detail normal map and a masked layer on the second texture coordinate set, with vertex colour
   weights) on opaque materials, sent to the viewport as `remixapi_MaterialInfoOpaqueDetailLayersEXT` and its weights
   struct. The runtime does not read them from a mod yet: the inspector marks them "API only", and the USD names are a

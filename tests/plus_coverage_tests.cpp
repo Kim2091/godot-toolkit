@@ -276,12 +276,14 @@ int main() {
       // Dev reads dielectric specular and specular occlusion from a mod (behind
       // runtime options); the viewport does not show them.
       for (const char* name : {"inputs:dielectric_specular", "inputs:dielectric_specular_direct_only", "inputs:specular_occlusion_constant",
-                               "inputs:specular_occlusion_strength"}) {
+                               "inputs:specular_occlusion_strength", "inputs:specular_occlusion_texture"}) {
         const auto f = field(doc, shader, name);
         check(!f.is_null() && !f.contains("upcoming") && f["previewed"] == false && f["runtimes"] == Json::array({"remix_plus"}) &&
                 f["tooltip"].get<std::string>().find("in game only") != std::string::npos,
               std::string(name) + " is a Remix Plus input shown in game only");
       }
+      check(field(doc, shader, "inputs:specular_occlusion_texture")["type"] == "asset",
+            "The specular occlusion map is a texture");
       check(field(doc, shader, "inputs:dielectric_specular")["default"] == Json::array({0, 0, 0}) &&
               field(doc, shader, "inputs:specular_occlusion_constant")["default"] == 1.f && field(doc, shader, "inputs:specular_occlusion_strength")["max"] == 1,
             "Dielectric specular and specular occlusion take dev's ranges and defaults");

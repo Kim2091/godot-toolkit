@@ -545,6 +545,9 @@ Json fields_for(const UsdPrim& selected) {
     "normal map stands for, more at grazing angles and on smooth surfaces. Needs the runtime's rtx.specularOcclusion.enable (off by default).");
   in_game(add("inputs:specular_occlusion_strength", "Specular Occlusion Strength", "Specular", "float", 1.f, 0, 1),
     "How strongly the specular occlusion applies.");
+  in_game(texture("inputs:specular_occlusion_texture", "Specular Occlusion Map", "Specular"),
+    "Linear grayscale micro-occlusion map (red channel, 1 = open, 0 = occluded) that multiplies Specular Occlusion per pixel. "
+    "Needs the runtime's rtx.specularOcclusion.enable (off by default).");
   // Detail layers on the second texture coordinate set (Remix Plus,
   // documentation/SecondaryTexcoordLayers.md). The runtime reads them from a
   // plugin's API call (remixapi_MaterialInfoOpaqueDetailLayersEXT and its
